@@ -1,8 +1,11 @@
 package com.sece.leaderboard.ingestion;
 
 import com.sece.leaderboard.dto.UploadResponseDto;
+import com.sece.leaderboard.entity.PlatformAccount;
 import com.sece.leaderboard.entity.CodingPlatform;
+import com.sece.leaderboard.entity.PlatformPerformance;
 import com.sece.leaderboard.entity.PlatformScoreBand;
+import com.sece.leaderboard.entity.Student;
 import com.sece.leaderboard.leaderboard.LeaderboardApplication;
 import com.sece.leaderboard.repository.*;
 import com.sece.leaderboard.service.ExcelDatabaseSeeder;
@@ -285,6 +288,70 @@ class RollingCtImportTest {
         ));
     }
 
+    @Test
+    void existingDataBackfillUpdatesMatchedRowsAndPreservesLegacyOnlyPerformance() throws Exception {
+        CodingPlatform leetCode = platform("LeetCode", 30);
+        CodingPlatform skillRack = platform("SkillRack", 10);
+        CodingPlatform codeforces = platform("Codeforces", 20);
+        Student snapshotStudent = studentRepository.save(
+                new Student("24CS001", "Old Student Name", 2, "CSE", "A", "2025-2029")
+        );
+        Student legacyOnlyStudent = studentRepository.save(
+                new Student("22CS999", "Legacy Only Student", 4, "ECE", "B", "2023-2027")
+        );
+        platformAccountRepository.save(new PlatformAccount(snapshotStudent, leetCode, "old_handle"));
+
+        PlatformPerformance currentLeetCode = new PlatformPerformance(snapshotStudent, leetCode);
+        currentLeetCode.setGlobalRank(900000L);
+        platformPerformanceRepository.save(currentLeetCode);
+        PlatformPerformance currentSkillRack = new PlatformPerformance(snapshotStudent, skillRack);
+        currentSkillRack.setGlobalRank(90000L);
+        platformPerformanceRepository.save(currentSkillRack);
+        PlatformPerformance legacyOnlyPerformance = new PlatformPerformance(legacyOnlyStudent, leetCode);
+        legacyOnlyPerformance.setGlobalRank(876543L);
+        platformPerformanceRepository.save(legacyOnlyPerformance);
+        PlatformPerformance legacyCodeforces = new PlatformPerformance(legacyOnlyStudent, codeforces);
+        legacyCodeforces.setRating(BigDecimal.valueOf(1430));
+        platformPerformanceRepository.save(legacyCodeforces);
+
+        Path snapshotFolder = Files.createDirectory(tempDirectory.resolve("score - 09.10.2026"));
+        Files.write(snapshotFolder.resolve("snapshot Leetcode.xlsx"),
+                leetcodeWorkbookWithUsername("new_handle", 400000, 100));
+        Files.write(snapshotFolder.resolve("snapshot PGP Report.xlsx"),
+                skillRackWorkbook(3000, 30000));
+
+        ExcelDatabaseSeeder seeder = new ExcelDatabaseSeeder(
+                excelImportService,
+                studentRepository,
+                platformAccountRepository,
+                platformPerformanceRepository,
+                assessmentRepository,
+                trackingWeekRepository,
+                weeklyPerformanceRepository,
+                tempDirectory.toString()
+        );
+        new TransactionTemplate(transactionManager)
+                .executeWithoutResult(status -> seeder.backfillExistingData());
+
+        assertEquals(2, studentRepository.count());
+        assertEquals(1, platformAccountRepository.count());
+        assertEquals("new_handle", platformAccountRepository.findAll().get(0).getPlatformUsername());
+        assertEquals(4, platformPerformanceRepository.count());
+        assertEquals(876543L, platformPerformanceRepository
+                .findByStudentId(legacyOnlyStudent.getId()).stream()
+                .filter(row -> row.getPlatform().getId().equals(leetCode.getId()))
+                .findFirst().orElseThrow().getGlobalRank());
+        assertEquals(1430, platformPerformanceRepository
+                .findByStudentId(legacyOnlyStudent.getId()).stream()
+                .filter(row -> row.getPlatform().getId().equals(codeforces.getId()))
+                .findFirst().orElseThrow().getRating().intValue());
+        assertEquals(400000L, platformPerformanceRepository
+                .findByStudentId(snapshotStudent.getId()).stream()
+                .filter(row -> row.getPlatform().getId().equals(leetCode.getId()))
+                .findFirst().orElseThrow().getGlobalRank());
+        assertEquals(2, weeklyPerformanceRepository.count());
+    }
+
     private UploadResponseDto importWorkbook(byte[] workbook, LocalDate week) {
         return excelImportService.importExcelFile(new ByteArrayInputStream(workbook), week);
     }
@@ -309,6 +376,12 @@ class RollingCtImportTest {
     private byte[] leetcodeWorkbook(long rank, int solved) throws Exception {
         return workbook("LeetCode", new String[]{"Register No", "Name", "Global Rank", "ALL"},
                 new Object[]{"24CS001", "Test Student", rank, solved});
+    }
+
+    private byte[] leetcodeWorkbookWithUsername(String username, long rank, int solved) throws Exception {
+        return workbook("LeetCode",
+                new String[]{"Register No", "Name", "LeetCode ID", "Global Rank", "ALL"},
+                new Object[]{"24CS001", "Updated Student Name", username, rank, solved});
     }
 
     private byte[] leetcodeWorkbookWithDuplicateSheets(long firstRank, int firstSolved,

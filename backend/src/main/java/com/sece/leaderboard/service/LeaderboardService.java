@@ -66,38 +66,54 @@ public class LeaderboardService {
     // 1. Paginated View-Engine Methods (v_rank_* and v_student_overall_scores)
     // =========================================================================
 
+    public static Sort deterministicRankSort() {
+        return Sort.by(
+                Sort.Order.asc("rank"),
+                Sort.Order.desc("overallScore").nullsLast(),
+                Sort.Order.asc("lcGlobalRank").nullsLast(),
+                Sort.Order.desc("srPoints").nullsLast(),
+                Sort.Order.asc("registerNumber")
+        );
+    }
+
+    private Pageable withDeterministicRankOrder(Pageable pageable) {
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), deterministicRankSort());
+    }
+
     public Page<LeaderboardRowDto> getCollegeToppers(Pageable pageable) {
-        return rankCollegeTopperRepository.findAll(pageable).map(this::mapRankRecordToRowDto);
+        return rankCollegeTopperRepository.findAll(withDeterministicRankOrder(pageable))
+                .map(this::mapRankRecordToRowDto);
     }
 
     public Page<LeaderboardRowDto> getCollegeToppers(String dept, Integer academicYear, String query, Pageable pageable) {
         return rankCollegeTopperRepository.findAll(
                 RankSpecifications.filter(dept, academicYear, null, query),
-                pageable
+                withDeterministicRankOrder(pageable)
         ).map(this::mapRankRecordToRowDto);
     }
 
     public Page<LeaderboardRowDto> getYearToppers(Integer academicYear, Pageable pageable) {
-        return rankYearTopperRepository.findByAcademicYear(academicYear, pageable)
+        return rankYearTopperRepository.findByAcademicYear(academicYear, withDeterministicRankOrder(pageable))
                 .map(this::mapRankRecordToRowDto);
     }
 
     public Page<LeaderboardRowDto> getYearToppers(Integer academicYear, String dept, String query, Pageable pageable) {
         return rankYearTopperRepository.findAll(
                 RankSpecifications.filter(dept, academicYear, null, query),
-                pageable
+                withDeterministicRankOrder(pageable)
         ).map(this::mapRankRecordToRowDto);
     }
 
     public Page<LeaderboardRowDto> getDepartmentToppers(String department, Pageable pageable) {
-        return rankDepartmentTopperRepository.findByDepartmentIgnoreCase(department, pageable)
+        return rankDepartmentTopperRepository.findByDepartmentIgnoreCase(
+                        department, withDeterministicRankOrder(pageable))
                 .map(this::mapRankRecordToRowDto);
     }
 
     public Page<LeaderboardRowDto> getDepartmentToppers(String department, Integer academicYear, String query, Pageable pageable) {
         return rankDepartmentTopperRepository.findAll(
                 RankSpecifications.filter(department, academicYear, null, query),
-                pageable
+                withDeterministicRankOrder(pageable)
         ).map(this::mapRankRecordToRowDto);
     }
 
@@ -108,20 +124,20 @@ public class LeaderboardService {
     public Page<LeaderboardRowDto> getDepartmentYearToppers(String department, Integer academicYear, String query, Pageable pageable) {
         return rankDepartmentYearTopperRepository.findAll(
                 RankSpecifications.filter(department, academicYear, null, query),
-                pageable
+                withDeterministicRankOrder(pageable)
         ).map(this::mapRankRecordToRowDto);
     }
 
     public Page<LeaderboardRowDto> getClassToppers(String department, Integer academicYear, String section, Pageable pageable) {
         return rankClassTopperRepository.findByDepartmentIgnoreCaseAndAcademicYearAndSectionIgnoreCase(
-                department, academicYear, section, pageable
+                department, academicYear, section, withDeterministicRankOrder(pageable)
         ).map(this::mapRankRecordToRowDto);
     }
 
     public Page<LeaderboardRowDto> getClassToppers(String department, Integer academicYear, String section, String query, Pageable pageable) {
         return rankClassTopperRepository.findAll(
                 RankSpecifications.filter(department, academicYear, section, query),
-                pageable
+                withDeterministicRankOrder(pageable)
         ).map(this::mapRankRecordToRowDto);
     }
 
@@ -159,7 +175,7 @@ public class LeaderboardService {
 
         // A. Overall Tab: Delegated directly to PostgreSQL dynamic ranking views
         if ("overall".equalsIgnoreCase(viewType)) {
-            Pageable pageable = PageRequest.of(0, 10000, Sort.by("rank").ascending());
+            Pageable pageable = PageRequest.of(0, 10000, deterministicRankSort());
             if (dept != null && !"All".equalsIgnoreCase(dept) && academicYear != null) {
                 return rankDepartmentYearTopperRepository.findAll(
                         RankSpecifications.filter(dept, academicYear, null, query, gender), pageable

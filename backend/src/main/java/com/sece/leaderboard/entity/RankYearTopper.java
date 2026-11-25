@@ -48,6 +48,12 @@ public class RankYearTopper implements LeaderboardRankRecord {
     @Column(name = "gender")
     private String gender;
 
+    @Column(name = "lc_global_rank")
+    private Long lcGlobalRank;
+
+    @Column(name = "sr_points")
+    private BigDecimal srPoints;
+
     public RankYearTopper() {}
 
     @Override
@@ -138,5 +144,23 @@ public class RankYearTopper implements LeaderboardRankRecord {
 
     public void setGender(String gender) {
         this.gender = gender;
+    }
+
+    @Override
+    public Long getLcGlobalRank() {
+        return lcGlobalRank;
+    }
+
+    public void setLcGlobalRank(Long lcGlobalRank) {
+        this.lcGlobalRank = lcGlobalRank;
+    }
+
+    @Override
+    public BigDecimal getSrPoints() {
+        return srPoints;
+    }
+
+    public void setSrPoints(BigDecimal srPoints) {
+        this.srPoints = srPoints;
     }
 }

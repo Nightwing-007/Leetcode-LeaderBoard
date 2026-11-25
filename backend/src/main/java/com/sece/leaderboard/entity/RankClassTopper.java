@@ -55,6 +55,12 @@ public class RankClassTopper implements LeaderboardRankRecord {
     @Column(name = "percentile")
     private BigDecimal percentile;
 
+    @Column(name = "lc_global_rank")
+    private Long lcGlobalRank;
+
+    @Column(name = "sr_points")
+    private BigDecimal srPoints;
+
     public RankClassTopper() {}
 
     @Override
@@ -169,5 +175,23 @@ public class RankClassTopper implements LeaderboardRankRecord {
 
     public void setGender(String gender) {
         this.gender = gender;
+    }
+
+    @Override
+    public Long getLcGlobalRank() {
+        return lcGlobalRank;
+    }
+
+    public void setLcGlobalRank(Long lcGlobalRank) {
+        this.lcGlobalRank = lcGlobalRank;
+    }
+
+    @Override
+    public BigDecimal getSrPoints() {
+        return srPoints;
+    }
+
+    public void setSrPoints(BigDecimal srPoints) {
+        this.srPoints = srPoints;
     }
 }

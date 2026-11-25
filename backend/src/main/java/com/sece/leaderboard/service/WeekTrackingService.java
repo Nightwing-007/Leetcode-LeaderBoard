@@ -122,16 +122,35 @@ public class WeekTrackingService {
         }
 
         TrackingWeek latestActive = trackingWeekRepository.findTopByActiveTrueOrderByWeekDateDesc().orElse(null);
-        platformPerformanceRepository.deleteByPlatformIdIn(platformIds);
-        platformPerformanceRepository.flush();
         if (latestActive == null) {
             return;
         }
 
         List<WeeklyPlatformPerformance> latestRows =
                 weeklyPerformanceRepository.findByTrackingWeekWeekIdAndPlatformIdIn(latestActive.getWeekId(), platformIds);
+        Map<PlatformPerformanceKey, PlatformPerformance> currentByKey =
+                new HashMap<>();
+        platformPerformanceRepository.findByPlatformIdIn(platformIds).forEach(row ->
+                currentByKey.put(new PlatformPerformanceKey(
+                        row.getStudent().getId(), row.getPlatform().getId()), row)
+        );
         List<PlatformPerformance> currentRows = latestRows.stream()
-                .map(this::toCurrentPerformance)
+                .map(weekly -> {
+                    PlatformPerformanceKey key = new PlatformPerformanceKey(
+                            weekly.getStudent().getId(), weekly.getPlatform().getId());
+                    PlatformPerformance current = currentByKey.get(key);
+                    if (current == null) {
+                        current = new PlatformPerformance(weekly.getStudent(), weekly.getPlatform());
+                    }
+                    current.setProblemsSolved(weekly.getProblemsSolved());
+                    current.setRating(weekly.getRating());
+                    current.setAssessmentScore(weekly.getAssessmentScore());
+                    current.setGlobalRank(weekly.getGlobalRank());
+                    current.setAssessmentRank(weekly.getAssessmentRank());
+                    current.setContestRating(weekly.getContestRating());
+                    current.setUpdatedAt(weekly.getUpdatedAt());
+                    return current;
+                })
                 .toList();
         platformPerformanceRepository.saveAll(currentRows);
     }
@@ -225,18 +244,6 @@ public class WeekTrackingService {
         };
     }
 
-    private PlatformPerformance toCurrentPerformance(WeeklyPlatformPerformance weekly) {
-        PlatformPerformance current = new PlatformPerformance(weekly.getStudent(), weekly.getPlatform());
-        current.setProblemsSolved(weekly.getProblemsSolved());
-        current.setRating(weekly.getRating());
-        current.setAssessmentScore(weekly.getAssessmentScore());
-        current.setGlobalRank(weekly.getGlobalRank());
-        current.setAssessmentRank(weekly.getAssessmentRank());
-        current.setContestRating(weekly.getContestRating());
-        current.setUpdatedAt(weekly.getUpdatedAt());
-        return current;
-    }
-
     private WeeklyPerformanceKey keyFor(WeeklyPlatformPerformance performance) {
         return new WeeklyPerformanceKey(
                 performance.getStudent().getId(),
@@ -244,6 +251,8 @@ public class WeekTrackingService {
                 performance.getTrackingWeek().getWeekId()
         );
     }
+
+    private record PlatformPerformanceKey(Long studentId, Integer platformId) {}
 
     public record WeeklyPerformanceKey(Long studentId, Integer platformId, String weekId) {}
 }

@@ -1,6 +1,8 @@
 package com.sece.leaderboard.service;
 
 import com.sece.leaderboard.dto.UploadResponseDto;
+import com.sece.leaderboard.entity.PlatformAccount;
+import com.sece.leaderboard.entity.Student;
 import com.sece.leaderboard.repository.AssessmentRepository;
 import com.sece.leaderboard.repository.PlatformAccountRepository;
 import com.sece.leaderboard.repository.PlatformPerformanceRepository;
@@ -68,9 +70,41 @@ public class ExcelDatabaseSeeder {
     @Transactional
     public void seed() {
         ensureDatabaseIsEmpty();
+        importSnapshots(new ExcelSeedContext());
+    }
+
+    @Transactional
+    public void backfillExistingData() {
+        if (studentRepository.count() == 0) {
+            throw new IllegalStateException("Existing-data backfill requires a populated legacy student table.");
+        }
+        if (trackingWeekRepository.count() != 0 || weeklyPerformanceRepository.count() != 0) {
+            throw new IllegalStateException("Existing-data backfill requires an empty week-tracking dataset.");
+        }
+
+        ExcelSeedContext seedContext = new ExcelSeedContext();
+        for (Student student : studentRepository.findAll()) {
+            String key = student.getRegisterNumber().trim().toUpperCase(Locale.ROOT);
+            Student previous = seedContext.students.putIfAbsent(key, student);
+            if (previous != null && !previous.getId().equals(student.getId())) {
+                throw new IllegalStateException(
+                        "Cannot safely backfill duplicate case-insensitive register number: " + student.getRegisterNumber()
+                );
+            }
+        }
+        for (PlatformAccount account : platformAccountRepository.findAll()) {
+            ExcelSeedContext.PlatformAccountKey key = new ExcelSeedContext.PlatformAccountKey(
+                    account.getStudent().getId(), account.getPlatform().getId()
+            );
+            seedContext.platformAccounts.put(key, account);
+        }
+
+        importSnapshots(seedContext);
+    }
+
+    private void importSnapshots(ExcelSeedContext seedContext) {
         List<SeedWorkbook> workbooks = discoverWorkbooks();
         Set<SeedImportKey> importedPlatforms = new HashSet<>();
-        ExcelSeedContext seedContext = new ExcelSeedContext();
 
         for (SeedWorkbook workbook : workbooks) {
             UploadResponseDto response;

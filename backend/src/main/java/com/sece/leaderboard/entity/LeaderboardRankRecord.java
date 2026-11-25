@@ -16,4 +16,6 @@ public interface LeaderboardRankRecord {
     BigDecimal getOverallScore();
     String getCategory();
     String getGender();
+    Long getLcGlobalRank();
+    BigDecimal getSrPoints();
 }

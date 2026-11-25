@@ -66,7 +66,7 @@ public class AnalyticsService {
 
         // 2. Highest Overall Composite Score in College
         Page<RankCollegeTopper> topRankerPage = rankCollegeTopperRepository.findAll(
-                PageRequest.of(0, 1, Sort.by("rank").ascending())
+                PageRequest.of(0, 1, LeaderboardService.deterministicRankSort())
         );
         if (topRankerPage.hasContent()) {
             dto.setHighestOverallScore(topRankerPage.getContent().get(0).getOverallScore());
