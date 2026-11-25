@@ -6,6 +6,58 @@ async function getXLSX() {
   return xlsxModule;
 }
 
+function detectPlatformFromName(fileName) {
+  const name = String(fileName || '').toLowerCase();
+  if (name.includes('leetcode')) return 'LeetCode';
+  if (name.includes('digri') || name.includes('degre') || name.includes('degree')
+      || name.includes('ranking') || name.includes('candidate') || name.includes('assessment')) return 'Digri';
+  if (name.includes('skillrack') || name.includes('pgp')) return 'SkillRack';
+  if (name.includes('atcoder')) return 'AtCoder';
+  if (name.includes('codeforces')) return 'Codeforces';
+  return null;
+}
+
+export async function detectPlatformFromExcelFile(file) {
+  const fromName = detectPlatformFromName(file?.name);
+  if (fromName || !file) return fromName;
+
+  const XLSX = await getXLSX();
+  const workbook = XLSX.read(await file.arrayBuffer(), { type: 'array' });
+  const detectedPlatforms = new Set();
+  workbook.SheetNames.forEach((sheetName) => {
+    const rows = XLSX.utils.sheet_to_json(workbook.Sheets[sheetName], { header: 1, defval: '' });
+    const headerRow = rows.slice(0, 10).find((row) => {
+      const text = row.map((cell) => String(cell || '').toUpperCase()).join(' ');
+      return text.includes('ROLL NO') || text.includes('REGISTER NO') || text.includes('REGN NUMBER')
+        || text.includes('REG NO') || (text.includes('NAME')
+          && (text.includes('DEPARTMENT') || text.includes('BRANCH') || text.includes('SCORE') || text.includes('DEPT')));
+    });
+    if (!headerRow) return;
+
+    const sheet = String(sheetName).toLowerCase();
+    const headers = headerRow.map((cell) => String(cell || '').trim().toUpperCase());
+    const has = (pattern) => headers.some((header) => pattern.test(header));
+    if (sheet.includes('leetcode') || has(/LEETCODE\s*ID|CONTEST RATING|GLOBAL RANK|WORLD RANK/)) {
+      detectedPlatforms.add('LeetCode');
+    } else if (sheet.includes('digri') || sheet.includes('degre') || sheet.includes('degree')
+        || has(/DIGRI.*(SCORE|AVG|AVERAGE)|DEGRE.*(SCORE|AVG|AVERAGE)|DIGRI ID|DEGRE.*ID/)) {
+      detectedPlatforms.add('Digri');
+    } else if (has(/\(CODE\)|\(MCQ\)|DAILY ASSESSMENT|TEST SCORE|TOTAL SCORE/)
+        || sheet.includes('ranking') || sheet.includes('candidate') || sheet.includes('assessment')) {
+      detectedPlatforms.add('Digri');
+    } else if (sheet.includes('pgp') || sheet.includes('skillrack')
+        || has(/PROGRAMS SOLVED|TOTAL POINTS|PGP POINTS|SKILLRACK RANK|DAILY CHALLENGE|DAILY TEST/)) {
+      detectedPlatforms.add('SkillRack');
+    } else if (sheet.includes('atcoder') || has(/ATCODER.*(RATING|ID|SOLVED)/)) {
+      detectedPlatforms.add('AtCoder');
+    } else if (sheet.includes('codeforces') || has(/CODEFORCES.*(RATING|ID|SOLVED)|CF RATING|CF HANDLE/)) {
+      detectedPlatforms.add('Codeforces');
+    }
+  });
+
+  return detectedPlatforms.size === 1 ? [...detectedPlatforms][0] : null;
+}
+
 /**
  * Parses uploaded Excel files (both PGP Report and LeetCode Report sheets)
  */

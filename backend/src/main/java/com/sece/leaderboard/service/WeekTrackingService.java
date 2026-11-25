@@ -77,6 +77,16 @@ public class WeekTrackingService {
     }
 
     @Transactional
+    public boolean wouldArchiveOnBeginWeek(LocalDate weekDate) {
+        if (weekDate == null) {
+            throw new IllegalArgumentException("Week date is required");
+        }
+        lockWeekWindow();
+        return !trackingWeekRepository.existsById(weekDate.toString())
+                && trackingWeekRepository.countByActiveTrue() >= 5;
+    }
+
+    @Transactional
     public void replaceWeekData(TrackingWeek week, Collection<Integer> platformIds) {
         if (platformIds == null || platformIds.isEmpty()) {
             return;

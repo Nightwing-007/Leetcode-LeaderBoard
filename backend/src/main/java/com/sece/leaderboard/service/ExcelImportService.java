@@ -1,6 +1,8 @@
 package com.sece.leaderboard.service;
 
 import com.sece.leaderboard.dto.UploadResponseDto;
+import com.sece.leaderboard.dto.BatchUploadFileResultDto;
+import com.sece.leaderboard.dto.BatchUploadResponseDto;
 import com.sece.leaderboard.entity.Assessment;
 import com.sece.leaderboard.entity.CodingPlatform;
 import com.sece.leaderboard.entity.PlatformAccount;
@@ -8,6 +10,7 @@ import com.sece.leaderboard.entity.PlatformPerformance;
 import com.sece.leaderboard.entity.Student;
 import com.sece.leaderboard.entity.TrackingWeek;
 import com.sece.leaderboard.entity.WeeklyPlatformPerformance;
+import com.sece.leaderboard.exception.BatchUploadException;
 import com.sece.leaderboard.repository.*;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.apache.poi.ss.usermodel.*;
@@ -19,6 +22,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.ByteArrayInputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDate;
@@ -99,6 +103,112 @@ public class ExcelImportService {
         return importWorkbook(inputStream, weekDate, includedSheetNames, replaceExistingWeekData, seedContext);
     }
 
+    @Transactional
+    public BatchUploadResponseDto importBatch(MultipartFile[] files, LocalDate weekDate,
+                                              List<String> platformOverrides) {
+        if (files == null || files.length == 0) {
+            throw new IllegalArgumentException("At least one Excel file is required.");
+        }
+        if (weekDate == null) {
+            weekDate = LocalDate.now();
+        }
+        if (platformOverrides != null && platformOverrides.size() > files.length) {
+            throw new IllegalArgumentException("The platforms list cannot contain more entries than the files list.");
+        }
+
+        List<PreparedBatchFile> preparedFiles = new ArrayList<>();
+        for (int i = 0; i < files.length; i++) {
+            MultipartFile file = files[i];
+            String fileName = safeFileName(file, i);
+            try {
+                if (file == null || file.isEmpty()) {
+                    throw new IllegalArgumentException("File is empty.");
+                }
+                byte[] contents = file.getBytes();
+                String override = platformOverrides != null && i < platformOverrides.size()
+                        ? platformOverrides.get(i)
+                        : null;
+                String platform = resolvePlatform(fileName, contents, override);
+                preparedFiles.add(new PreparedBatchFile(fileName, contents, platform));
+            } catch (Exception exception) {
+                String message = "Unable to prepare file '" + fileName + "': " + exceptionMessage(exception);
+                List<BatchUploadFileResultDto> results = new ArrayList<>();
+                for (int j = 0; j < files.length; j++) {
+                    String otherName = safeFileName(files[j], j);
+                    if (j == i) {
+                        results.add(new BatchUploadFileResultDto(otherName, null, 0, "FAILED", message));
+                    } else {
+                        String knownPlatform = j < preparedFiles.size() ? preparedFiles.get(j).platform() : null;
+                        results.add(new BatchUploadFileResultDto(otherName, knownPlatform, 0, "NOT_PROCESSED", null));
+                    }
+                }
+                throw new BatchUploadException(
+                        message,
+                        new BatchUploadResponseDto(weekDate.toString(), 0, results, false),
+                        exception
+                );
+            }
+        }
+
+        boolean archiveRollover = weekTrackingService.wouldArchiveOnBeginWeek(weekDate);
+        Set<String> replacedPlatforms = new HashSet<>();
+        List<BatchUploadFileResultDto> results = new ArrayList<>();
+        int attemptedFiles = 0;
+        for (int i = 0; i < preparedFiles.size(); i++) {
+            PreparedBatchFile file = preparedFiles.get(i);
+            attemptedFiles++;
+            try {
+                boolean replacePlatformRows = replacedPlatforms.add(file.platform());
+                UploadResponseDto importResult = importWorkbook(
+                        new ByteArrayInputStream(file.contents()),
+                        weekDate,
+                        Set.of(),
+                        replacePlatformRows,
+                        null,
+                        file.platform()
+                );
+                if (!importResult.isSuccess()) {
+                    throw new IllegalArgumentException(importResult.getMessage());
+                }
+                results.add(new BatchUploadFileResultDto(
+                        file.fileName(),
+                        file.platform(),
+                        importResult.getTotalRowsProcessed(),
+                        "SUCCESS",
+                        importResult.getMessage()
+                ));
+            } catch (Exception exception) {
+                String message = "Import failed for file '" + file.fileName() + "': " + exceptionMessage(exception);
+                List<BatchUploadFileResultDto> rolledBackResults = new ArrayList<>();
+                for (int j = 0; j < preparedFiles.size(); j++) {
+                    PreparedBatchFile other = preparedFiles.get(j);
+                    if (j < i) {
+                        BatchUploadFileResultDto previous = results.get(j);
+                        rolledBackResults.add(new BatchUploadFileResultDto(
+                                previous.fileName(), previous.detectedPlatform(), previous.rowsProcessed(),
+                                "ROLLED_BACK", "This file was rolled back with the batch."
+                        ));
+                    } else if (j == i) {
+                        rolledBackResults.add(new BatchUploadFileResultDto(
+                                other.fileName(), other.platform(), 0, "FAILED", exceptionMessage(exception)
+                        ));
+                    } else {
+                        rolledBackResults.add(new BatchUploadFileResultDto(
+                                other.fileName(), other.platform(), 0, "NOT_PROCESSED", null
+                        ));
+                    }
+                }
+                throw new BatchUploadException(
+                        message,
+                        new BatchUploadResponseDto(weekDate.toString(), attemptedFiles, rolledBackResults, false),
+                        exception
+                );
+            }
+        }
+
+        return new BatchUploadResponseDto(weekDate.toString(), attemptedFiles, results, archiveRollover);
+    }
+
     private UploadResponseDto importWorkbook(InputStream inputStream, LocalDate weekDate,
                                              Set<String> includedSheetNames, boolean replaceExistingWeekData) {
         return importWorkbook(inputStream, weekDate, includedSheetNames, replaceExistingWeekData, null);
@@ -107,6 +217,14 @@ public class ExcelImportService {
     private UploadResponseDto importWorkbook(InputStream inputStream, LocalDate weekDate,
                                              Set<String> includedSheetNames, boolean replaceExistingWeekData,
                                              ExcelSeedContext seedContext) {
+        return importWorkbook(
+                inputStream, weekDate, includedSheetNames, replaceExistingWeekData, seedContext, null
+        );
+    }
+
+    private UploadResponseDto importWorkbook(InputStream inputStream, LocalDate weekDate,
+                                             Set<String> includedSheetNames, boolean replaceExistingWeekData,
+                                             ExcelSeedContext seedContext, String platformOverride) {
         if (inputStream == null) {
             throw new IllegalArgumentException("Excel input stream is required");
         }
@@ -151,7 +269,9 @@ public class ExcelImportService {
                     continue;
                 }
 
-                String sheetPlatform = detectPlatformForSheet(sheetName, colMap);
+                String sheetPlatform = platformOverride == null
+                        ? detectPlatformForSheet(sheetName, colMap)
+                        : platformOverride;
                 if ("Unknown".equalsIgnoreCase(sheetPlatform)) {
                     warnings.add("Sheet '" + sheetName + "': Platform could not be identified, skipped.");
                     continue;
@@ -307,6 +427,78 @@ public class ExcelImportService {
             throw new RuntimeException("Error processing Excel file: " + e.getMessage(), e);
         }
     }
+
+    private String resolvePlatform(String fileName, byte[] contents, String override) throws IOException {
+        if (override != null && !override.isBlank()) {
+            return canonicalPlatform(override);
+        }
+
+        String byFileName = detectPlatformForSheet(fileName, Map.of());
+        if (!"Unknown".equals(byFileName)) {
+            return byFileName;
+        }
+
+        Set<String> detectedPlatforms = new LinkedHashSet<>();
+        try (InputStream input = new ByteArrayInputStream(contents);
+             Workbook workbook = WorkbookFactory.create(input)) {
+            for (int i = 0; i < workbook.getNumberOfSheets(); i++) {
+                Sheet sheet = workbook.getSheetAt(i);
+                int headerRowNumber = findHeaderRow(sheet);
+                if (headerRowNumber < 0) {
+                    continue;
+                }
+                Map<String, Integer> columns = mapHeadersDynamically(sheet.getRow(headerRowNumber));
+                String detected = detectPlatformForSheet(sheet.getSheetName(), columns);
+                if (!"Unknown".equals(detected)) {
+                    detectedPlatforms.add(detected);
+                }
+            }
+        }
+
+        if (detectedPlatforms.size() == 1) {
+            return detectedPlatforms.iterator().next();
+        }
+        if (detectedPlatforms.size() > 1) {
+            throw new IllegalArgumentException(
+                    "Workbook contains multiple platform types; upload one platform per file or choose an override."
+            );
+        }
+        throw new IllegalArgumentException(
+                "Unable to identify a supported platform from the filename or workbook headers."
+        );
+    }
+
+    private String canonicalPlatform(String value) {
+        String normalized = value.trim().replaceAll("[^A-Za-z]", "").toUpperCase(Locale.ROOT);
+        return switch (normalized) {
+            case "LEETCODE" -> "LeetCode";
+            case "CODEFORCES", "CF" -> "Codeforces";
+            case "ATCODER", "AC" -> "AtCoder";
+            case "SKILLRACK", "PGP" -> "SkillRack";
+            case "DIGRI", "DEGRE", "DEGREE", "DEGREAI", "DEGREEAI" -> "Digri";
+            default -> throw new IllegalArgumentException(
+                    "Unsupported platform override '" + value + "'. Choose LeetCode, SkillRack, Codeforces, AtCoder, or Digri."
+            );
+        };
+    }
+
+    private String safeFileName(MultipartFile file, int index) {
+        if (file == null || file.getOriginalFilename() == null || file.getOriginalFilename().isBlank()) {
+            return "file-" + (index + 1);
+        }
+        return file.getOriginalFilename();
+    }
+
+    private String exceptionMessage(Exception exception) {
+        Throwable cause = exception;
+        while (cause.getCause() != null && cause.getCause() != cause) {
+            cause = cause.getCause();
+        }
+        String message = cause.getMessage();
+        return message == null || message.isBlank() ? exception.getClass().getSimpleName() : message;
+    }
+
+    private record PreparedBatchFile(String fileName, byte[] contents, String platform) {}
 
     private record SheetImportContext(Sheet sheet, String sheetName, int headerRowNum, Row headerRow,
                                       Map<String, Integer> colMap, String sheetPlatform, String testName,
@@ -772,11 +964,15 @@ public class ExcelImportService {
                 || colMap.containsKey("WEEKLY_SCORE") || sn.contains("ranking") || sn.contains("candidate") || sn.contains("assessment")) {
             return "Digri";
         }
-        if (sn.contains("pgp") || sn.contains("skillrack") || colMap.containsKey("PROGRAMS_SOLVED") || colMap.containsKey("TOTAL_POINTS") || colMap.containsKey("DC") || colMap.containsKey("DT")) {
+        if (sn.contains("pgp") || sn.contains("skillrack") || colMap.containsKey("PROGRAMS_SOLVED")
+                || colMap.containsKey("TOTAL_POINTS") || colMap.containsKey("SKILLRACK_RANK")
+                || colMap.containsKey("DC") || colMap.containsKey("DT")) {
             return "SkillRack";
         }
-        if (sn.contains("atcoder") || colMap.containsKey("ATCODER_RATING")) return "AtCoder";
-        if (sn.contains("codeforces") || colMap.containsKey("CODEFORCES_RATING")) return "Codeforces";
+        if (sn.contains("atcoder") || colMap.containsKey("ATCODER_RATING")
+                || colMap.containsKey("ATCODER_ID") || colMap.containsKey("ATCODER_SOLVED")) return "AtCoder";
+        if (sn.contains("codeforces") || colMap.containsKey("CODEFORCES_RATING")
+                || colMap.containsKey("CODEFORCES_ID") || colMap.containsKey("CODEFORCES_SOLVED")) return "Codeforces";
         return "Unknown";
     }
 

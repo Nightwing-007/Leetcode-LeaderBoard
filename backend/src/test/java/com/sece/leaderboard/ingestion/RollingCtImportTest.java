@@ -1,6 +1,7 @@
 package com.sece.leaderboard.ingestion;
 
 import com.sece.leaderboard.dto.UploadResponseDto;
+import com.sece.leaderboard.dto.BatchUploadResponseDto;
 import com.sece.leaderboard.entity.PlatformAccount;
 import com.sece.leaderboard.entity.CodingPlatform;
 import com.sece.leaderboard.entity.PlatformPerformance;
@@ -10,6 +11,7 @@ import com.sece.leaderboard.leaderboard.LeaderboardApplication;
 import com.sece.leaderboard.repository.*;
 import com.sece.leaderboard.service.ExcelDatabaseSeeder;
 import com.sece.leaderboard.service.ExcelImportService;
+import com.sece.leaderboard.exception.BatchUploadException;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -19,6 +21,7 @@ import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -124,6 +127,118 @@ class RollingCtImportTest {
                         + "WHERE cp.platform_name = 'SkillRack' AND w.week_id = '2026-10-30'",
                 BigDecimal.class
         ).intValue());
+    }
+
+    @Test
+    void batchUploadPersistsAllFivePlatformsForOneWeek() throws Exception {
+        BatchUploadResponseDto response = excelImportService.importBatch(
+                batchFiles(100000, 3000, 1400, 1100, 72),
+                LocalDate.parse("2026-10-09"),
+                null
+        );
+
+        assertEquals(5, response.totalFilesProcessed());
+        assertFalse(response.archiveRolloverOccurred());
+        assertTrue(response.results().stream().allMatch(result -> "SUCCESS".equals(result.status())));
+        assertEquals(5, weeklyPerformanceRepository.count());
+        assertEquals(1, assessmentRepository.count());
+        assertEquals(5, platformPerformanceRepository.findByStudentId(
+                studentRepository.findAll().get(0).getId()
+        ).size());
+    }
+
+    @Test
+    void multipleFilesForOnePlatformAppendWithinTheBatch() throws Exception {
+        BatchUploadResponseDto response = excelImportService.importBatch(
+                new org.springframework.web.multipart.MultipartFile[]{
+                        multipart("leetcode.xlsx", leetcodeWorkbook(100000, 250)),
+                        multipart("skillrack-first.xlsx",
+                                skillRackWorkbook("24CS001", "First Student", 3000, 10000)),
+                        multipart("skillrack-second.xlsx",
+                                skillRackWorkbook("24CS002", "Second Student", 2800, 12000))
+                },
+                LocalDate.parse("2026-10-09"),
+                null
+        );
+
+        assertEquals(3, response.totalFilesProcessed());
+        assertEquals(2, studentRepository.count());
+        assertEquals(3, weeklyPerformanceRepository.count());
+        assertEquals(2, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM weekly_platform_performance w "
+                        + "JOIN coding_platforms cp ON cp.id = w.platform_id "
+                        + "WHERE cp.platform_name = 'SkillRack'",
+                Integer.class
+        ));
+    }
+
+    @Test
+    void sameWeekBatchReplacementDoesNotDuplicateRowsOrArchive() throws Exception {
+        LocalDate week = LocalDate.parse("2026-10-09");
+
+        excelImportService.importBatch(batchFiles(400000, 1000, 1200, 900, 62), week, null);
+        BatchUploadResponseDto replacement = excelImportService.importBatch(
+                batchFiles(100000, 3000, 1500, 1300, 88), week, null
+        );
+
+        assertEquals(1, trackingWeekRepository.countByActiveTrue());
+        assertEquals(5, weeklyPerformanceRepository.count());
+        assertEquals(1, assessmentRepository.count());
+        assertEquals(0, archivedPerformanceRepository.count());
+        assertEquals(0, archivedAssessmentRepository.count());
+        assertFalse(replacement.archiveRolloverOccurred());
+        assertEquals(5, replacement.totalFilesProcessed());
+        assertEquals(88, assessmentRepository.findAll().get(0).getScore().intValue());
+        assertEquals(100000L, jdbcTemplate.queryForObject(
+                "SELECT global_rank FROM weekly_platform_performance w "
+                        + "JOIN coding_platforms cp ON cp.id = w.platform_id "
+                        + "WHERE cp.platform_name = 'LeetCode'",
+                Long.class
+        ));
+    }
+
+    @Test
+    void sixthWeekBatchArchivesOnlyOnce() throws Exception {
+        LocalDate firstWeek = LocalDate.parse("2026-10-09");
+        for (int i = 0; i < 5; i++) {
+            assertTrue(importWorkbook(leetcodeWorkbook(100000 + (i * 1000), 250), firstWeek.plusWeeks(i)).isSuccess());
+        }
+
+        BatchUploadResponseDto sixthWeek = excelImportService.importBatch(
+                List.of(
+                        multipart("leetcode.xlsx", leetcodeWorkbook(90000, 300)),
+                        multipart("skillrack.xlsx", skillRackWorkbook(3200, 15000))
+                ).toArray(org.springframework.web.multipart.MultipartFile[]::new),
+                firstWeek.plusWeeks(5),
+                null
+        );
+
+        assertTrue(sixthWeek.archiveRolloverOccurred());
+        assertEquals(5, trackingWeekRepository.countByActiveTrue());
+        assertEquals(1, archivedPerformanceRepository.countByWeekId(firstWeek.toString()));
+        assertEquals(6, weeklyPerformanceRepository.count());
+    }
+
+    @Test
+    void malformedFileRollsBackTheEntireBatch() throws Exception {
+        BatchUploadException exception = assertThrows(BatchUploadException.class, () ->
+                excelImportService.importBatch(
+                        new org.springframework.web.multipart.MultipartFile[]{
+                                multipart("leetcode.xlsx", leetcodeWorkbook(100000, 250)),
+                                multipart("codeforces.xlsx", "not a workbook".getBytes())
+                        },
+                        LocalDate.parse("2026-10-09"),
+                        null
+                )
+        );
+
+        assertTrue(exception.getMessage().contains("codeforces.xlsx"));
+        assertEquals("ROLLED_BACK", exception.getResponse().results().get(0).status());
+        assertEquals("FAILED", exception.getResponse().results().get(1).status());
+        assertEquals(0, trackingWeekRepository.count());
+        assertEquals(0, studentRepository.count());
+        assertEquals(0, weeklyPerformanceRepository.count());
+        assertEquals(0, platformPerformanceRepository.count());
     }
 
     @Test
@@ -452,6 +567,30 @@ class RollingCtImportTest {
             workbook.write(output);
             return output.toByteArray();
         }
+    }
+
+    private MockMultipartFile[] batchFiles(int leetCodeRank, int skillRackPoints, int codeforcesRating,
+                                           int atCoderRating, int digriMark) throws Exception {
+        return new MockMultipartFile[]{
+                multipart("leetcode.xlsx", leetcodeWorkbook(leetCodeRank, 250)),
+                multipart("skillrack.xlsx", skillRackWorkbook(skillRackPoints, 30000)),
+                multipart("codeforces.xlsx", workbook("Codeforces",
+                        new String[]{"Register No", "Name", "Codeforces Rating", "Codeforces Solved"},
+                        new Object[]{"24CS001", "Test Student", codeforcesRating, 300})),
+                multipart("atcoder.xlsx", workbook("AtCoder",
+                        new String[]{"Register No", "Name", "AtCoder Rating", "AtCoder Solved"},
+                        new Object[]{"24CS001", "Test Student", atCoderRating, 250})),
+                multipart("digri.xlsx", digriWorkbook(digriMark))
+        };
+    }
+
+    private MockMultipartFile multipart(String fileName, byte[] content) {
+        return new MockMultipartFile(
+                "files",
+                fileName,
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                content
+        );
     }
 
     private void createScoringView() {

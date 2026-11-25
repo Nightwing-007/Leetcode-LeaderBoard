@@ -224,6 +224,29 @@ export async function uploadExcelToBackend(file, token) {
   return await res.json();
 }
 
+export async function uploadExcelBatchToBackend(files, weekId, platforms, token) {
+  const formData = new FormData();
+  files.forEach((file, index) => {
+    formData.append('files', file);
+    formData.append('platforms', platforms?.[index] || '');
+  });
+  if (weekId) formData.append('weekId', weekId);
+
+  const res = await fetch(`${API_BASE_URL}/admin/upload/batch`, {
+    method: 'POST',
+    headers: getAuthHeaders(token),
+    body: formData
+  });
+
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) {
+    const error = new Error(data.message || data.error || `Batch upload failed (${res.status})`);
+    error.batch = data.batch;
+    throw error;
+  }
+  return data;
+}
+
 export async function saveStudentToBackend(studentData, token) {
   const res = await fetch(`${API_BASE_URL}/admin/students`, {
     method: 'POST',

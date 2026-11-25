@@ -1,11 +1,13 @@
 package com.sece.leaderboard.controller;
 
 import com.sece.leaderboard.dto.StudentSaveRequest;
+import com.sece.leaderboard.dto.BatchUploadResponseDto;
 import com.sece.leaderboard.dto.UploadResponseDto;
 import com.sece.leaderboard.entity.CodingPlatform;
 import com.sece.leaderboard.entity.PlatformAccount;
 import com.sece.leaderboard.entity.PlatformPerformance;
 import com.sece.leaderboard.entity.Student;
+import com.sece.leaderboard.exception.BatchUploadException;
 import com.sece.leaderboard.repository.CodingPlatformRepository;
 import com.sece.leaderboard.repository.PlatformAccountRepository;
 import com.sece.leaderboard.repository.PlatformPerformanceRepository;
@@ -21,6 +23,8 @@ import org.springframework.web.multipart.MultipartFile;
 import java.math.BigDecimal;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
+import java.util.HashMap;
+import java.util.List;
 import java.util.Map;
 
 @RestController
@@ -55,6 +59,25 @@ public class AdminController {
             @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate weekId) {
         UploadResponseDto response = excelImportService.importExcelFile(file, weekId != null ? weekId : LocalDate.now());
         return ResponseEntity.ok(response);
+    }
+
+    @PostMapping("/upload/batch")
+    public ResponseEntity<?> uploadExcelBatch(
+            @RequestParam("files") MultipartFile[] files,
+            @RequestParam(value = "weekId", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate weekId,
+            @RequestParam(value = "platforms", required = false) List<String> platforms) {
+        try {
+            BatchUploadResponseDto response = excelImportService.importBatch(
+                    files, weekId != null ? weekId : LocalDate.now(), platforms
+            );
+            return ResponseEntity.ok(response);
+        } catch (BatchUploadException exception) {
+            Map<String, Object> response = new HashMap<>();
+            response.put("message", exception.getMessage());
+            response.put("batch", exception.getResponse());
+            return ResponseEntity.badRequest().body(response);
+        }
     }
 
     @PostMapping("/sync-leetcode")
