@@ -12,4 +12,5 @@ public interface PlatformPerformanceRepository extends JpaRepository<PlatformPer
     List<PlatformPerformance> findByStudentId(Long studentId);
     List<PlatformPerformance> findByStudentIdIn(java.util.Collection<Long> studentIds);
     Optional<PlatformPerformance> findByStudentIdAndPlatformId(Long studentId, Integer platformId);
+    long deleteByPlatformIdIn(java.util.Collection<Integer> platformIds);
 }

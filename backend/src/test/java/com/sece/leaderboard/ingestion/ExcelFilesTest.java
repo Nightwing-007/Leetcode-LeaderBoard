@@ -74,9 +74,9 @@ public class ExcelFilesTest {
     @Test
     @org.springframework.transaction.annotation.Transactional
     void testLeaderboardQueries() {
-        // Clean up any residual erroneous Degre.AI records created before the bug fix
-        int deleted = jdbcTemplate.update("DELETE FROM platform_performance WHERE platform_id IN (SELECT id FROM coding_platforms WHERE UPPER(platform_name) = 'DEGRE.AI')");
-        System.out.println("Cleaned up residual erroneous Degre.AI records: " + deleted);
+        // Clean up any residual Digri performance rows before inspecting the weekly score.
+        int deleted = jdbcTemplate.update("DELETE FROM platform_performance WHERE platform_id IN (SELECT id FROM coding_platforms WHERE UPPER(platform_name) = 'DIGRI')");
+        System.out.println("Cleaned up residual Digri records: " + deleted);
 
         System.out.println("Total students in DB: " + studentRepository.count());
         System.out.println("Platforms in DB:");

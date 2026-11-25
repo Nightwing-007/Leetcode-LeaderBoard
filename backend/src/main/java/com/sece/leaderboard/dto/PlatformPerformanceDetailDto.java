@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import java.time.ZonedDateTime;
 
 /**
- * Detailed metrics for a student on a specific platform (LeetCode, SkillRack, AtCoder, Codeforces, Degre.AI).
+ * Detailed metrics for a student on a specific platform (LeetCode, SkillRack, AtCoder, Codeforces, Digri).
  */
 public class PlatformPerformanceDetailDto {
     private Integer platformId;

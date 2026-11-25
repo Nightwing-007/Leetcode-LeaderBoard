@@ -1,5 +1,6 @@
 package com.sece.leaderboard.dto;
 
+import com.fasterxml.jackson.annotation.JsonAlias;
 import jakarta.validation.constraints.NotBlank;
 import java.math.BigDecimal;
 
@@ -53,10 +54,13 @@ public class StudentSaveRequest {
     private BigDecimal codeforcesRating;
     private Integer codeforcesSolved;
 
-    // Degre.AI
-    private String degreId;
-    private BigDecimal degreScore;
-    private Integer degreSolved;
+    // Legacy request names remain accepted as aliases for existing clients.
+    @JsonAlias("degreId")
+    private String digriId;
+    @JsonAlias("degreScore")
+    private BigDecimal digriScore;
+    @JsonAlias("degreSolved")
+    private Integer digriSolved;
 
     public StudentSaveRequest() {}
 
@@ -159,12 +163,12 @@ public class StudentSaveRequest {
     public Integer getCodeforcesSolved() { return codeforcesSolved; }
     public void setCodeforcesSolved(Integer codeforcesSolved) { this.codeforcesSolved = codeforcesSolved; }
 
-    public String getDegreId() { return degreId; }
-    public void setDegreId(String degreId) { this.degreId = degreId; }
+    public String getDigriId() { return digriId; }
+    public void setDigriId(String digriId) { this.digriId = digriId; }
 
-    public BigDecimal getDegreScore() { return degreScore; }
-    public void setDegreScore(BigDecimal degreScore) { this.degreScore = degreScore; }
+    public BigDecimal getDigriScore() { return digriScore; }
+    public void setDigriScore(BigDecimal digriScore) { this.digriScore = digriScore; }
 
-    public Integer getDegreSolved() { return degreSolved; }
-    public void setDegreSolved(Integer degreSolved) { this.degreSolved = degreSolved; }
+    public Integer getDigriSolved() { return digriSolved; }
+    public void setDigriSolved(Integer digriSolved) { this.digriSolved = digriSolved; }
 }

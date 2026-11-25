@@ -1,10 +1,7 @@
 package com.sece.leaderboard.service;
 
 import com.sece.leaderboard.dto.UploadResponseDto;
-import com.sece.leaderboard.repository.AssessmentRepository;
-import com.sece.leaderboard.repository.PlatformAccountRepository;
-import com.sece.leaderboard.repository.PlatformPerformanceRepository;
-import com.sece.leaderboard.repository.StudentRepository;
+import com.sece.leaderboard.repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -13,8 +10,11 @@ import java.io.InputStream;
 import java.lang.reflect.Proxy;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -22,10 +22,11 @@ import static org.junit.jupiter.api.Assertions.assertThrows;
 
 class ExcelDatabaseSeederTest {
 
-    private static final List<String> SOURCE_FILES = List.of(
-            "Batch (2024-2028) PGP Report.xlsx",
-            "CandidateRankingDetails.xlsx",
-            "Leetcode Report as on 11_9_26.xlsx"
+    private static final List<String> FOLDERS = List.of(
+            "score - 09.10.2026",
+            "score - 16.10.2026",
+            "score - 24.10.2026",
+            "score - 30.10.2026"
     );
 
     @TempDir
@@ -37,8 +38,13 @@ class ExcelDatabaseSeederTest {
 
     @BeforeEach
     void setUp() throws Exception {
-        for (String fileName : SOURCE_FILES) {
-            Files.createFile(sourceDirectory.resolve(fileName));
+        for (String folder : FOLDERS) {
+            Path snapshot = Files.createDirectory(sourceDirectory.resolve(folder));
+            Files.createFile(snapshot.resolve("weekly Leetcode report.xlsx"));
+            Files.createFile(snapshot.resolve("Batch PGP Report.xlsx"));
+            if (folder.equals("score - 09.10.2026")) {
+                Files.createFile(snapshot.resolve("Second Batch PGP Report.xlsx"));
+            }
         }
 
         seeder = new ExcelDatabaseSeeder(
@@ -47,15 +53,36 @@ class ExcelDatabaseSeederTest {
                 repository(PlatformAccountRepository.class, new AtomicLong()),
                 repository(PlatformPerformanceRepository.class, new AtomicLong()),
                 repository(AssessmentRepository.class, new AtomicLong()),
+                repository(TrackingWeekRepository.class, new AtomicLong()),
+                repository(WeeklyPlatformPerformanceRepository.class, new AtomicLong()),
                 sourceDirectory.toString()
         );
     }
 
     @Test
-    void importsEveryConfiguredWorkbook() throws Exception {
+    void discoversAndImportsAllFourSnapshotsInChronologicalOrder() {
         seeder.seed();
 
-        assertEquals(SOURCE_FILES.size(), excelImportService.getImportCount());
+        assertEquals(9, excelImportService.imports.size());
+        assertEquals(
+                List.of(
+                        LocalDate.parse("2026-10-09"), LocalDate.parse("2026-10-09"),
+                        LocalDate.parse("2026-10-09"),
+                        LocalDate.parse("2026-10-16"), LocalDate.parse("2026-10-16"),
+                        LocalDate.parse("2026-10-24"), LocalDate.parse("2026-10-24"),
+                        LocalDate.parse("2026-10-30"), LocalDate.parse("2026-10-30")
+                ),
+                excelImportService.imports.stream().map(RecordedImport::weekDate).toList()
+        );
+        assertEquals(
+                List.of(Set.of(), Set.of("PGP Report"), Set.of("PGP Report"), Set.of(), Set.of("PGP Report"),
+                        Set.of(), Set.of("PGP Report"), Set.of(), Set.of("PGP Report")),
+                excelImportService.imports.stream().map(RecordedImport::includedSheets).toList()
+        );
+        assertEquals(
+                List.of(true, true, false, true, true, true, true, true, true),
+                excelImportService.imports.stream().map(RecordedImport::replaceExistingWeekData).toList()
+        );
     }
 
     @Test
@@ -63,7 +90,7 @@ class ExcelDatabaseSeederTest {
         studentCount.set(1);
 
         assertThrows(IllegalStateException.class, seeder::seed);
-        assertEquals(0, excelImportService.getImportCount());
+        assertEquals(0, excelImportService.imports.size());
     }
 
     private static <T> T repository(Class<T> repositoryType, AtomicLong count) {
@@ -83,20 +110,20 @@ class ExcelDatabaseSeederTest {
     }
 
     private static class RecordingExcelImportService extends ExcelImportService {
-        private int importCount;
+        private final List<RecordedImport> imports = new ArrayList<>();
 
         RecordingExcelImportService() {
             super(null, null, null, null, null);
         }
 
         @Override
-        public UploadResponseDto importExcelFile(InputStream inputStream) {
-            importCount++;
+        public UploadResponseDto importSeedWorkbook(InputStream inputStream, LocalDate weekDate,
+                                                    Set<String> includedSheets, boolean replaceExistingWeekData,
+                                                    ExcelSeedContext seedContext) {
+            imports.add(new RecordedImport(weekDate, includedSheets, replaceExistingWeekData));
             return new UploadResponseDto(true, "Imported", 1, 1, 0, 1, "test", List.of(), List.of());
         }
-
-        int getImportCount() {
-            return importCount;
-        }
     }
+
+    private record RecordedImport(LocalDate weekDate, Set<String> includedSheets, boolean replaceExistingWeekData) {}
 }

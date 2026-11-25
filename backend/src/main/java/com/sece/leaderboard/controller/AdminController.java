@@ -14,10 +14,12 @@ import com.sece.leaderboard.service.ExcelImportService;
 import com.sece.leaderboard.service.LeetCodeSyncService;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.Map;
 
@@ -46,9 +48,12 @@ public class AdminController {
         this.platformPerformanceRepository = platformPerformanceRepository;
     }
 
-    @PostMapping("/upload-excel")
-    public ResponseEntity<UploadResponseDto> uploadExcelReport(@RequestParam("file") MultipartFile file) {
-        UploadResponseDto response = excelImportService.importExcelFile(file);
+    @PostMapping({"/upload", "/upload-excel"})
+    public ResponseEntity<UploadResponseDto> uploadExcelReport(
+            @RequestParam("file") MultipartFile file,
+            @RequestParam(value = "weekId", required = false)
+            @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate weekId) {
+        UploadResponseDto response = excelImportService.importExcelFile(file, weekId != null ? weekId : LocalDate.now());
         return ResponseEntity.ok(response);
     }
 
@@ -173,27 +178,27 @@ public class AdminController {
             platformPerformanceRepository.save(cfPerf);
         }
 
-        // Update Degre.AI platform performance if provided
-        if (request.getDegreId() != null || request.getDegreScore() != null || request.getDegreSolved() != null) {
-            CodingPlatform degrePlatform = codingPlatformRepository.findByPlatformNameIgnoreCase("Degre.AI")
-                    .orElseGet(() -> codingPlatformRepository.save(new CodingPlatform("Degre.AI", BigDecimal.valueOf(20.00), true)));
+        // Update Digri platform performance if provided
+        if (request.getDigriId() != null || request.getDigriScore() != null || request.getDigriSolved() != null) {
+            CodingPlatform digriPlatform = codingPlatformRepository.findByPlatformNameIgnoreCase("Digri")
+                    .orElseGet(() -> codingPlatformRepository.save(new CodingPlatform("Digri", BigDecimal.valueOf(20.00), true)));
 
-            if (request.getDegreId() != null && !request.getDegreId().isBlank()) {
+            if (request.getDigriId() != null && !request.getDigriId().isBlank()) {
                 PlatformAccount account = platformAccountRepository
-                        .findByStudentIdAndPlatformId(student.getId(), degrePlatform.getId())
-                        .orElse(new PlatformAccount(student, degrePlatform, request.getDegreId().trim()));
-                account.setPlatformUsername(request.getDegreId().trim());
+                        .findByStudentIdAndPlatformId(student.getId(), digriPlatform.getId())
+                        .orElse(new PlatformAccount(student, digriPlatform, request.getDigriId().trim()));
+                account.setPlatformUsername(request.getDigriId().trim());
                 platformAccountRepository.save(account);
             }
 
-            PlatformPerformance degrePerf = platformPerformanceRepository
-                    .findByStudentIdAndPlatformId(student.getId(), degrePlatform.getId())
-                    .orElse(new PlatformPerformance(student, degrePlatform));
+            PlatformPerformance digriPerf = platformPerformanceRepository
+                    .findByStudentIdAndPlatformId(student.getId(), digriPlatform.getId())
+                    .orElse(new PlatformPerformance(student, digriPlatform));
 
-            if (request.getDegreSolved() != null) degrePerf.setProblemsSolved(request.getDegreSolved());
-            if (request.getDegreScore() != null) degrePerf.setAssessmentScore(request.getDegreScore());
-            degrePerf.setUpdatedAt(ZonedDateTime.now());
-            platformPerformanceRepository.save(degrePerf);
+            if (request.getDigriSolved() != null) digriPerf.setProblemsSolved(request.getDigriSolved());
+            if (request.getDigriScore() != null) digriPerf.setAssessmentScore(request.getDigriScore());
+            digriPerf.setUpdatedAt(ZonedDateTime.now());
+            platformPerformanceRepository.save(digriPerf);
         }
 
         return ResponseEntity.ok(Map.of("success", true, "message", "Student record and platform performance saved successfully"));

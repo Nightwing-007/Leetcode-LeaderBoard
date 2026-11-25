@@ -23,6 +23,10 @@ public class Assessment {
     @JoinColumn(name = "platform_id", nullable = false)
     private CodingPlatform platform;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "week_id")
+    private TrackingWeek trackingWeek;
+
     @Column(name = "assessment_name", nullable = false, length = 150)
     private String assessmentName;
 
@@ -91,6 +95,14 @@ public class Assessment {
 
     public void setPlatform(CodingPlatform platform) {
         this.platform = platform;
+    }
+
+    public TrackingWeek getTrackingWeek() {
+        return trackingWeek;
+    }
+
+    public void setTrackingWeek(TrackingWeek trackingWeek) {
+        this.trackingWeek = trackingWeek;
     }
 
     public String getAssessmentName() {

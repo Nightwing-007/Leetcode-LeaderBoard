@@ -233,16 +233,17 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
     const bestAtcoderRankVal =
       atcoderRanks.length > 0 ? Math.min(...atcoderRanks) : dashboardStats?.topAtcoderRank ?? 1850;
 
-    // 3. Digri (Degre.AI) Average Score
+    // 3. Digri Average Score
     const digriScores = effectiveStudents
       .map((s) => {
         if (!s) return null;
+        if (s.digriScore != null && Number(s.digriScore) > 0) return Number(s.digriScore);
         if (s.degreScore != null && Number(s.degreScore) > 0) return Number(s.degreScore);
         if (s.degreAiAssessmentScore != null && Number(s.degreAiAssessmentScore) > 0)
           return Number(s.degreAiAssessmentScore);
         if (Array.isArray(s.platformPerformance)) {
           const p = s.platformPerformance.find((item) =>
-            item?.platformName?.toLowerCase().includes('degre')
+            item?.platformName?.toLowerCase().includes('digri')
           );
           if (p?.assessmentScore != null && Number(p.assessmentScore) > 0)
             return Number(p.assessmentScore);
@@ -253,7 +254,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
     const avgDigriScoreVal =
       digriScores.length > 0
         ? Math.round((digriScores.reduce((a, b) => a + b, 0) / digriScores.length) * 10) / 10
-        : dashboardStats?.avgDegreScore ?? 86.4;
+        : dashboardStats?.avgDigriScore ?? dashboardStats?.avgDegreScore ?? 86.4;
 
     // Weekly Assessment Stats
     const weeklyStudents = effectiveStudents.filter(

@@ -6,7 +6,10 @@ import com.sece.leaderboard.entity.CodingPlatform;
 import com.sece.leaderboard.entity.PlatformAccount;
 import com.sece.leaderboard.entity.PlatformPerformance;
 import com.sece.leaderboard.entity.Student;
+import com.sece.leaderboard.entity.TrackingWeek;
+import com.sece.leaderboard.entity.WeeklyPlatformPerformance;
 import com.sece.leaderboard.repository.*;
+import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.apache.poi.ss.usermodel.*;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -31,29 +34,37 @@ public class ExcelImportService {
     private final StudentRepository studentRepository;
     private final CodingPlatformRepository codingPlatformRepository;
     private final PlatformAccountRepository platformAccountRepository;
-    private final PlatformPerformanceRepository platformPerformanceRepository;
     private final AssessmentRepository assessmentRepository;
+    private final WeekTrackingService weekTrackingService;
 
     public ExcelImportService(StudentRepository studentRepository,
                               CodingPlatformRepository codingPlatformRepository,
                               PlatformAccountRepository platformAccountRepository,
-                              PlatformPerformanceRepository platformPerformanceRepository,
-                              AssessmentRepository assessmentRepository) {
+                              AssessmentRepository assessmentRepository,
+                              WeekTrackingService weekTrackingService) {
         this.studentRepository = studentRepository;
         this.codingPlatformRepository = codingPlatformRepository;
         this.platformAccountRepository = platformAccountRepository;
-        this.platformPerformanceRepository = platformPerformanceRepository;
         this.assessmentRepository = assessmentRepository;
+        this.weekTrackingService = weekTrackingService;
     }
 
     @Transactional
     public UploadResponseDto importExcelFile(MultipartFile file) {
+        return importExcelFile(file, LocalDate.now());
+    }
+
+    @Transactional
+    public UploadResponseDto importExcelFile(MultipartFile file, LocalDate weekDate) {
         if (file == null || file.isEmpty()) {
             throw new IllegalArgumentException("Uploaded Excel file is empty");
         }
+        if (weekDate == null) {
+            throw new IllegalArgumentException("Week date is required");
+        }
 
         try {
-            return importExcelFile(file.getInputStream());
+            return importWorkbook(file.getInputStream(), weekDate, Set.of(), true);
         } catch (IOException e) {
             log.error("Failed to read uploaded Excel file", e);
             throw new RuntimeException("Error processing Excel file: " + e.getMessage(), e);
@@ -62,8 +73,45 @@ public class ExcelImportService {
 
     @Transactional
     public UploadResponseDto importExcelFile(InputStream inputStream) {
+        return importExcelFile(inputStream, LocalDate.now(), Set.of());
+    }
+
+    @Transactional
+    public UploadResponseDto importExcelFile(InputStream inputStream, LocalDate weekDate) {
+        return importExcelFile(inputStream, weekDate, Set.of());
+    }
+
+    @Transactional
+    public UploadResponseDto importExcelFile(InputStream inputStream, LocalDate weekDate, Set<String> includedSheetNames) {
+        return importExcelFile(inputStream, weekDate, includedSheetNames, true);
+    }
+
+    @Transactional
+    public UploadResponseDto importExcelFile(InputStream inputStream, LocalDate weekDate,
+                                             Set<String> includedSheetNames, boolean replaceExistingWeekData) {
+        return importWorkbook(inputStream, weekDate, includedSheetNames, replaceExistingWeekData);
+    }
+
+    @Transactional
+    public UploadResponseDto importSeedWorkbook(InputStream inputStream, LocalDate weekDate,
+                                                Set<String> includedSheetNames, boolean replaceExistingWeekData,
+                                                ExcelSeedContext seedContext) {
+        return importWorkbook(inputStream, weekDate, includedSheetNames, replaceExistingWeekData, seedContext);
+    }
+
+    private UploadResponseDto importWorkbook(InputStream inputStream, LocalDate weekDate,
+                                             Set<String> includedSheetNames, boolean replaceExistingWeekData) {
+        return importWorkbook(inputStream, weekDate, includedSheetNames, replaceExistingWeekData, null);
+    }
+
+    private UploadResponseDto importWorkbook(InputStream inputStream, LocalDate weekDate,
+                                             Set<String> includedSheetNames, boolean replaceExistingWeekData,
+                                             ExcelSeedContext seedContext) {
         if (inputStream == null) {
             throw new IllegalArgumentException("Excel input stream is required");
+        }
+        if (weekDate == null) {
+            throw new IllegalArgumentException("Week date is required");
         }
 
         int totalRowsParsed = 0;
@@ -76,11 +124,19 @@ public class ExcelImportService {
 
         try (InputStream is = inputStream;
              Workbook workbook = WorkbookFactory.create(is)) {
-
+            List<SheetImportContext> sheetContexts = new ArrayList<>();
+            Set<String> includedNames = includedSheetNames == null
+                    ? Set.of()
+                    : includedSheetNames.stream().map(name -> name.trim().toLowerCase(Locale.ROOT))
+                    .collect(java.util.stream.Collectors.toSet());
             for (int s = 0; s < workbook.getNumberOfSheets(); s++) {
                 Sheet sheet = workbook.getSheetAt(s);
                 String sheetName = sheet.getSheetName().trim();
                 log.info("Processing Excel sheet [{}]: {}", s, sheetName);
+                if (!includedNames.isEmpty() && !includedNames.contains(sheetName.toLowerCase(Locale.ROOT))) {
+                    warnings.add("Sheet '" + sheetName + "': Not an intended import sheet, skipped.");
+                    continue;
+                }
 
                 int headerRowNum = findHeaderRow(sheet);
                 if (headerRowNum == -1) {
@@ -96,17 +152,49 @@ public class ExcelImportService {
                 }
 
                 String sheetPlatform = detectPlatformForSheet(sheetName, colMap);
-                if (!"Unknown".equalsIgnoreCase(sheetPlatform)) {
-                    detectedFileType = sheetPlatform.toLowerCase();
+                if ("Unknown".equalsIgnoreCase(sheetPlatform)) {
+                    warnings.add("Sheet '" + sheetName + "': Platform could not be identified, skipped.");
+                    continue;
                 }
 
                 String rawCodeHeader = getCodeHeaderName(headerRow);
                 String testName = extractTestName(rawCodeHeader, sheetName);
                 String inferredBatch = inferBatchFromSheet(sheetName);
-                int inferredAcademicYear = determineAcademicYear(null, inferredBatch, sheetName);
-                List<Integer> degreAssessmentCols = findDegreAssessmentColumns(headerRow, colMap, sheetName, sheetPlatform);
+                List<Integer> digriAssessmentCols = findDigriAssessmentColumns(headerRow, colMap, sheetName, sheetPlatform);
+                sheetContexts.add(new SheetImportContext(
+                        sheet, sheetName, headerRowNum, headerRow, colMap, sheetPlatform, testName,
+                        inferredBatch, digriAssessmentCols
+                ));
+            }
 
-                for (int r = headerRowNum + 1; r <= sheet.getLastRowNum(); r++) {
+            if (sheetContexts.isEmpty()) {
+                throw new IllegalArgumentException("Workbook has no recognizable platform sheets to import.");
+            }
+
+            TrackingWeek trackingWeek = weekTrackingService.beginWeek(weekDate);
+            List<CodingPlatform> targetPlatforms = sheetContexts.stream()
+                    .map(context -> getOrCreatePlatform(context.sheetPlatform(), seedContext))
+                    .distinct()
+                    .toList();
+            if (replaceExistingWeekData) {
+                weekTrackingService.replaceWeekData(
+                        trackingWeek,
+                        targetPlatforms.stream().map(CodingPlatform::getId).toList()
+                );
+            }
+            Map<WeekTrackingService.WeeklyPerformanceKey, WeeklyPlatformPerformance> weeklyPerformanceCache =
+                    seedContext == null
+                    ? weekTrackingService.loadWeeklyPerformanceCache(
+                            trackingWeek, targetPlatforms.stream().map(CodingPlatform::getId).toList()
+                    )
+                    : seedContext.weeklyPerformance;
+
+            for (SheetImportContext context : sheetContexts) {
+                detectedFileType = context.sheetPlatform().toLowerCase(Locale.ROOT);
+                Sheet sheet = context.sheet();
+                String sheetName = context.sheetName();
+                Map<String, Integer> colMap = context.colMap();
+                for (int r = context.headerRowNum() + 1; r <= sheet.getLastRowNum(); r++) {
                     Row row = sheet.getRow(r);
                     if (row == null) continue;
 
@@ -137,10 +225,13 @@ public class ExcelImportService {
                         String gender = normalizeGender(rawGender);
 
                         String subBatch = getCleanStringValue(row, colMap.get("BATCH"));
-                        String batch = (subBatch != null && subBatch.matches(".*202\\d.*")) ? subBatch : inferredBatch;
+                        String batch = (subBatch != null && subBatch.matches(".*202\\d.*")) ? subBatch : context.inferredBatch();
                         int academicYear = determineAcademicYear(getIntValue(row, colMap.get("ACADEMIC_YEAR"), null), batch, sheetName);
 
-                        Optional<Student> existingOpt = studentRepository.findByRegisterNumberIgnoreCase(regNo);
+                        String studentCacheKey = regNo.trim().toUpperCase(Locale.ROOT);
+                        Optional<Student> existingOpt = seedContext == null
+                                ? studentRepository.findByRegisterNumberIgnoreCase(regNo)
+                                : Optional.ofNullable(seedContext.students.get(studentCacheKey));
                         Student student;
                         if (existingOpt.isPresent()) {
                             student = existingOpt.get();
@@ -160,10 +251,15 @@ public class ExcelImportService {
                             student = studentRepository.save(student);
                             studentsInserted++;
                         }
+                        if (seedContext != null) {
+                            seedContext.students.put(studentCacheKey, student);
+                        }
 
                         // 3. Platform Performance Isolation
                         boolean performanceUpdated = updatePlatformPerformance(
-                                student, row, colMap, sheetPlatform, testName, degreAssessmentCols
+                                student, row, context.headerRow(), colMap, context.sheetPlatform(),
+                                context.testName(), context.digriAssessmentCols(), trackingWeek,
+                                seedContext, weeklyPerformanceCache
                         );
 
                         if (performanceUpdated) {
@@ -177,13 +273,25 @@ public class ExcelImportService {
                 }
             }
 
+            if (totalRowsParsed == 0) {
+                throw new IllegalArgumentException("Workbook contains no valid student records.");
+            }
+
             String summaryMessage = String.format(
                     "Excel ingestion completed. %d rows parsed: %d students inserted, %d updated, %d platform performance records synchronized.",
                     totalRowsParsed, studentsInserted, studentsUpdated, platformRecordsUpdated
             );
 
+            boolean success = failedRows.isEmpty();
+            if (success) {
+                weekTrackingService.refreshCurrentPerformance();
+            } else {
+                summaryMessage += " Import was rolled back because one or more rows failed validation.";
+                TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
+            }
+
             return new UploadResponseDto(
-                    true,
+                    success,
                     summaryMessage,
                     totalRowsParsed,
                     studentsInserted,
@@ -200,30 +308,53 @@ public class ExcelImportService {
         }
     }
 
+    private record SheetImportContext(Sheet sheet, String sheetName, int headerRowNum, Row headerRow,
+                                      Map<String, Integer> colMap, String sheetPlatform, String testName,
+                                      String inferredBatch, List<Integer> digriAssessmentCols) {}
+
+    private Assessment newAssessment(Student student, CodingPlatform platform, TrackingWeek week,
+                                     String name, BigDecimal score, BigDecimal codeScore, BigDecimal mcqScore) {
+        Assessment assessment = new Assessment(
+                student,
+                platform,
+                name == null || name.isBlank() ? "Digri Assessment" : name,
+                week.getWeekDate(),
+                score,
+                codeScore,
+                mcqScore,
+                null
+        );
+        assessment.setTrackingWeek(week);
+        return assessment;
+    }
+
+    private void validateDigriMark(BigDecimal mark) {
+        if (mark.compareTo(BigDecimal.ZERO) < 0 || mark.compareTo(BigDecimal.valueOf(100)) > 0) {
+            throw new IllegalArgumentException("Digri assessment marks must be between 0 and 100.");
+        }
+    }
+
     /**
      * Isolated Platform Performance update logic.
-     * Guarantees that updating a student's LeetCode data leaves SkillRack or Degre.AI untouched.
+     * Keeps each imported platform's weekly record separate from other platforms.
      */
-    private boolean updatePlatformPerformance(Student student, Row row, Map<String, Integer> colMap,
-                                              String sheetPlatform, String testName, List<Integer> degreAssessmentCols) {
+    private boolean updatePlatformPerformance(Student student, Row row, Row headerRow, Map<String, Integer> colMap,
+                                              String sheetPlatform, String testName, List<Integer> digriAssessmentCols,
+                                              TrackingWeek trackingWeek, ExcelSeedContext seedContext,
+                                              Map<WeekTrackingService.WeeklyPerformanceKey, WeeklyPlatformPerformance>
+                                                      weeklyPerformanceCache) {
         boolean updated = false;
 
         // --- A. LEETCODE PLATFORM ---
         if ("LeetCode".equalsIgnoreCase(sheetPlatform) || colMap.containsKey("LEETCODE_ID") || colMap.containsKey("CONTEST_RATING")) {
-            CodingPlatform platform = getOrCreatePlatform("LeetCode");
+            CodingPlatform platform = getOrCreatePlatform("LeetCode", seedContext);
 
             String leetcodeUsername = getCleanStringValue(row, colMap.get("LEETCODE_ID"));
             if (leetcodeUsername != null && !leetcodeUsername.isBlank()) {
-                PlatformAccount account = platformAccountRepository
-                        .findByStudentIdAndPlatformId(student.getId(), platform.getId())
-                        .orElse(new PlatformAccount(student, platform, leetcodeUsername.trim()));
-                account.setPlatformUsername(leetcodeUsername.trim());
-                platformAccountRepository.save(account);
+                savePlatformAccount(student, platform, leetcodeUsername.trim(), seedContext);
             }
 
-            PlatformPerformance perf = platformPerformanceRepository
-                    .findByStudentIdAndPlatformId(student.getId(), platform.getId())
-                    .orElse(new PlatformPerformance(student, platform));
+            PlatformPerformance perf = new PlatformPerformance(student, platform);
 
             Integer solved = getIntValue(row, colMap.get("SOLVED_TOTAL"), null);
             BigDecimal rating = getBigDecimalValue(row, colMap.get("CONTEST_RATING"), null);
@@ -237,17 +368,15 @@ public class ExcelImportService {
             if (globalRank != null) perf.setGlobalRank(globalRank);
 
             perf.setUpdatedAt(ZonedDateTime.now());
-            platformPerformanceRepository.save(perf);
+            weekTrackingService.saveWeeklyPerformance(trackingWeek, student, platform, perf, weeklyPerformanceCache);
             updated = true;
         }
 
         // --- B. SKILLRACK PLATFORM (CUMULATIVE PGP) ---
         if ("SkillRack".equalsIgnoreCase(sheetPlatform) || colMap.containsKey("PROGRAMS_SOLVED") || colMap.containsKey("TOTAL_POINTS")) {
-            CodingPlatform platform = getOrCreatePlatform("SkillRack");
+            CodingPlatform platform = getOrCreatePlatform("SkillRack", seedContext);
 
-            PlatformPerformance perf = platformPerformanceRepository
-                    .findByStudentIdAndPlatformId(student.getId(), platform.getId())
-                    .orElse(new PlatformPerformance(student, platform));
+            PlatformPerformance perf = new PlatformPerformance(student, platform);
 
             Integer solved = getIntValue(row, colMap.get("PROGRAMS_SOLVED"), null);
             Integer points = getIntValue(row, colMap.get("TOTAL_POINTS"), null);
@@ -260,124 +389,94 @@ public class ExcelImportService {
             if (skillrackRank != null) perf.setGlobalRank(skillrackRank);
 
             perf.setUpdatedAt(ZonedDateTime.now());
-            platformPerformanceRepository.save(perf);
+            weekTrackingService.saveWeeklyPerformance(trackingWeek, student, platform, perf, weeklyPerformanceCache);
             updated = true;
         }
 
-        // --- C. WEEKLY ASSESSMENT (SKILLRACK ASSESSMENT) ---
-        if ("Weekly".equalsIgnoreCase(sheetPlatform) || colMap.containsKey("WEEKLY_CODE") || colMap.containsKey("WEEKLY_SCORE") || colMap.containsKey("WEEKLY_MCQ")) {
-            CodingPlatform platform = getOrCreatePlatform("SkillRack");
+        // --- C. DIGRI ASSESSMENTS ---
+        if ("Digri".equalsIgnoreCase(sheetPlatform)
+                || colMap.containsKey("DIGRI_AVG")
+                || colMap.containsKey("DIGRI_SCORE")
+                || colMap.containsKey("DIGRI_ID")
+                || colMap.containsKey("WEEKLY_SCORE")
+                || colMap.containsKey("WEEKLY_CODE")
+                || colMap.containsKey("WEEKLY_MCQ")) {
+            CodingPlatform platform = getOrCreatePlatform("Digri", seedContext);
 
-            BigDecimal score = getBigDecimalValue(row, colMap.get("WEEKLY_SCORE"), null);
-            BigDecimal codeScore = getBigDecimalValue(row, colMap.get("WEEKLY_CODE"), null);
-            BigDecimal mcqScore = getBigDecimalValue(row, colMap.get("WEEKLY_MCQ"), null);
-            Long rank = getLongValue(row, colMap.get("WEEKLY_RANK"), null);
-
-            // Create assessment record
-            Assessment assessment = new Assessment(
-                    student,
-                    platform,
-                    testName != null ? testName : "Weekly Assessment",
-                    LocalDate.now(),
-                    score != null ? score : BigDecimal.ZERO,
-                    codeScore != null ? codeScore : BigDecimal.ZERO,
-                    mcqScore != null ? mcqScore : BigDecimal.ZERO,
-                    rank != null ? rank : 0L
-            );
-            assessmentRepository.save(assessment);
-
-            // Update assessment performance metrics on SkillRack performance record
-            PlatformPerformance perf = platformPerformanceRepository
-                    .findByStudentIdAndPlatformId(student.getId(), platform.getId())
-                    .orElse(new PlatformPerformance(student, platform));
-
-            if (score != null) perf.setAssessmentScore(score);
-            if (rank != null) perf.setAssessmentRank(rank);
-
-            perf.setUpdatedAt(ZonedDateTime.now());
-            platformPerformanceRepository.save(perf);
-            updated = true;
-        }
-
-        // --- D. DEGRE.AI PLATFORM (AVERAGE OF VARIABLE WEEKLY ASSESSMENTS 2 TO 6) ---
-        boolean isDegrePlatform = "Degre.AI".equalsIgnoreCase(sheetPlatform)
-                || colMap.containsKey("DEGRE_AVG")
-                || colMap.containsKey("DEGRE_SCORE")
-                || colMap.containsKey("DEGRE_ID");
-        if (isDegrePlatform) {
-            CodingPlatform platform = getOrCreatePlatform("Degre.AI");
-
-            if (colMap.containsKey("DEGRE_ID")) {
-                String degreUsername = getCleanStringValue(row, colMap.get("DEGRE_ID"));
-                if (degreUsername != null && !degreUsername.isBlank()) {
-                    PlatformAccount account = platformAccountRepository
-                            .findByStudentIdAndPlatformId(student.getId(), platform.getId())
-                            .orElse(new PlatformAccount(student, platform, degreUsername.trim()));
-                    account.setPlatformUsername(degreUsername.trim());
-                    platformAccountRepository.save(account);
-                }
+            String digriUsername = getCleanStringValue(row, colMap.get("DIGRI_ID"));
+            if (digriUsername != null && !digriUsername.isBlank()) {
+                savePlatformAccount(student, platform, digriUsername.trim(), seedContext);
             }
 
-            PlatformPerformance perf = platformPerformanceRepository
-                    .findByStudentIdAndPlatformId(student.getId(), platform.getId())
-                    .orElse(new PlatformPerformance(student, platform));
-
-            // Variable weekly assessments: calculate arithmetic average of all marks (each out of 100)
-            BigDecimal avgScore = null;
-            if (degreAssessmentCols != null && !degreAssessmentCols.isEmpty()) {
-                BigDecimal sum = BigDecimal.ZERO;
-                int count = 0;
-                for (Integer colIdx : degreAssessmentCols) {
-                    BigDecimal scoreVal = getBigDecimalValue(row, colIdx, null);
-                    if (scoreVal != null) {
-                        sum = sum.add(scoreVal);
-                        count++;
-                    }
+            BigDecimal sum = BigDecimal.ZERO;
+            int count = 0;
+            for (Integer colIdx : digriAssessmentCols) {
+                BigDecimal mark = getBigDecimalValue(row, colIdx, null);
+                if (mark == null) {
+                    continue;
                 }
-                if (count > 0) {
-                    avgScore = sum.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP);
+                validateDigriMark(mark);
+                String assessmentName = getCellString(headerRow.getCell(colIdx)).trim();
+                if (assessmentName.isBlank()) {
+                    assessmentName = testName;
                 }
+                assessmentRepository.save(newAssessment(
+                        student, platform, trackingWeek, assessmentName, mark, null, null
+                ));
+                sum = sum.add(mark);
+                count++;
             }
 
-            // Fallback to single DEGRE_AVG or DEGRE_SCORE column if no multi-columns found
-            if (avgScore == null) {
-                if (colMap.containsKey("DEGRE_AVG")) {
-                    avgScore = getBigDecimalValue(row, colMap.get("DEGRE_AVG"), null);
-                } else if (colMap.containsKey("DEGRE_SCORE")) {
-                    avgScore = getBigDecimalValue(row, colMap.get("DEGRE_SCORE"), null);
+            BigDecimal directMark = getBigDecimalValue(row, colMap.get("DIGRI_SCORE"), null);
+            if (directMark == null) {
+                directMark = getBigDecimalValue(row, colMap.get("DIGRI_AVG"), null);
+            }
+            if (directMark == null) {
+                directMark = getBigDecimalValue(row, colMap.get("WEEKLY_SCORE"), null);
+            }
+            if (count == 0 && directMark != null) {
+                validateDigriMark(directMark);
+                assessmentRepository.save(newAssessment(
+                        student, platform, trackingWeek, testName, directMark,
+                        getBigDecimalValue(row, colMap.get("WEEKLY_CODE"), null),
+                        getBigDecimalValue(row, colMap.get("WEEKLY_MCQ"), null)
+                ));
+                sum = directMark;
+                count = 1;
+            }
+
+            PlatformPerformance perf = new PlatformPerformance(student, platform);
+            if (count > 0) {
+                perf.setAssessmentScore(sum.divide(BigDecimal.valueOf(count), 2, RoundingMode.HALF_UP));
+                Long rank = getLongValue(row, colMap.get("WEEKLY_RANK"), null);
+                if (rank != null) {
+                    perf.setAssessmentRank(rank);
                 }
+                updated = true;
+            } else {
+                perf.setAssessmentScore(null);
             }
-
-            if (avgScore != null) {
-                perf.setAssessmentScore(avgScore);
-            }
-
-            Integer solved = getIntValue(row, colMap.get("DEGRE_SOLVED"), null);
+            Integer solved = getIntValue(row, colMap.get("DIGRI_SOLVED"), null);
             if (solved != null) {
                 perf.setProblemsSolved(solved);
+                updated = true;
             }
-
-            perf.setUpdatedAt(ZonedDateTime.now());
-            platformPerformanceRepository.save(perf);
-            updated = true;
+            if (updated) {
+                perf.setUpdatedAt(ZonedDateTime.now());
+                weekTrackingService.saveWeeklyPerformance(trackingWeek, student, platform, perf, weeklyPerformanceCache);
+            }
         }
 
         // --- E. ATCODER PLATFORM ---
         if ("AtCoder".equalsIgnoreCase(sheetPlatform) || colMap.containsKey("ATCODER_RATING") || colMap.containsKey("ATCODER_ID")) {
-            CodingPlatform platform = getOrCreatePlatform("AtCoder");
+            CodingPlatform platform = getOrCreatePlatform("AtCoder", seedContext);
 
             String acUsername = getCleanStringValue(row, colMap.get("ATCODER_ID"));
             if (acUsername != null && !acUsername.isBlank()) {
-                PlatformAccount account = platformAccountRepository
-                        .findByStudentIdAndPlatformId(student.getId(), platform.getId())
-                        .orElse(new PlatformAccount(student, platform, acUsername.trim()));
-                account.setPlatformUsername(acUsername.trim());
-                platformAccountRepository.save(account);
+                savePlatformAccount(student, platform, acUsername.trim(), seedContext);
             }
 
-            PlatformPerformance perf = platformPerformanceRepository
-                    .findByStudentIdAndPlatformId(student.getId(), platform.getId())
-                    .orElse(new PlatformPerformance(student, platform));
+            PlatformPerformance perf = new PlatformPerformance(student, platform);
 
             BigDecimal rating = getBigDecimalValue(row, colMap.get("ATCODER_RATING"), null);
             Integer solved = getIntValue(row, colMap.get("ATCODER_SOLVED"), null);
@@ -385,26 +484,20 @@ public class ExcelImportService {
             if (solved != null) perf.setProblemsSolved(solved);
 
             perf.setUpdatedAt(ZonedDateTime.now());
-            platformPerformanceRepository.save(perf);
+            weekTrackingService.saveWeeklyPerformance(trackingWeek, student, platform, perf, weeklyPerformanceCache);
             updated = true;
         }
 
         // --- F. CODEFORCES PLATFORM ---
         if ("Codeforces".equalsIgnoreCase(sheetPlatform) || colMap.containsKey("CODEFORCES_RATING") || colMap.containsKey("CODEFORCES_ID")) {
-            CodingPlatform platform = getOrCreatePlatform("Codeforces");
+            CodingPlatform platform = getOrCreatePlatform("Codeforces", seedContext);
 
             String cfUsername = getCleanStringValue(row, colMap.get("CODEFORCES_ID"));
             if (cfUsername != null && !cfUsername.isBlank()) {
-                PlatformAccount account = platformAccountRepository
-                        .findByStudentIdAndPlatformId(student.getId(), platform.getId())
-                        .orElse(new PlatformAccount(student, platform, cfUsername.trim()));
-                account.setPlatformUsername(cfUsername.trim());
-                platformAccountRepository.save(account);
+                savePlatformAccount(student, platform, cfUsername.trim(), seedContext);
             }
 
-            PlatformPerformance perf = platformPerformanceRepository
-                    .findByStudentIdAndPlatformId(student.getId(), platform.getId())
-                    .orElse(new PlatformPerformance(student, platform));
+            PlatformPerformance perf = new PlatformPerformance(student, platform);
 
             BigDecimal rating = getBigDecimalValue(row, colMap.get("CODEFORCES_RATING"), null);
             Integer solved = getIntValue(row, colMap.get("CODEFORCES_SOLVED"), null);
@@ -412,26 +505,58 @@ public class ExcelImportService {
             if (solved != null) perf.setProblemsSolved(solved);
 
             perf.setUpdatedAt(ZonedDateTime.now());
-            platformPerformanceRepository.save(perf);
+            weekTrackingService.saveWeeklyPerformance(trackingWeek, student, platform, perf, weeklyPerformanceCache);
             updated = true;
         }
 
         return updated;
     }
 
-    private CodingPlatform getOrCreatePlatform(String platformName) {
+    private void savePlatformAccount(Student student, CodingPlatform platform, String username,
+                                     ExcelSeedContext seedContext) {
+        ExcelSeedContext.PlatformAccountKey key =
+                new ExcelSeedContext.PlatformAccountKey(student.getId(), platform.getId());
+        PlatformAccount account;
+        if (seedContext == null) {
+            account = platformAccountRepository.findByStudentIdAndPlatformId(student.getId(), platform.getId())
+                    .orElseGet(() -> new PlatformAccount(student, platform, username));
+        } else {
+            account = seedContext.platformAccounts.get(key);
+            if (account == null) {
+                account = new PlatformAccount(student, platform, username);
+            }
+        }
+        account.setPlatformUsername(username);
+        account = platformAccountRepository.save(account);
+        if (seedContext != null) {
+            seedContext.platformAccounts.put(key, account);
+        }
+    }
+
+    private CodingPlatform getOrCreatePlatform(String platformName, ExcelSeedContext seedContext) {
+        String normalizedName = platformName.trim();
+        if (seedContext != null) {
+            CodingPlatform cached = seedContext.platforms.get(normalizedName.toUpperCase(Locale.ROOT));
+            if (cached != null) {
+                return cached;
+            }
+        }
         BigDecimal defaultWeight = switch (platformName.trim().toUpperCase()) {
             case "LEETCODE" -> BigDecimal.valueOf(30.00);
             case "SKILLRACK" -> BigDecimal.valueOf(10.00);
             case "ATCODER" -> BigDecimal.valueOf(20.00);
             case "CODEFORCES" -> BigDecimal.valueOf(20.00);
-            case "DEGRE.AI", "DEGREE_AI", "DEGREE.AI" -> BigDecimal.valueOf(20.00);
+            case "DIGRI", "DEGRE.AI", "DEGREE_AI", "DEGREE.AI" -> BigDecimal.valueOf(20.00);
             default -> BigDecimal.valueOf(20.00);
         };
-        return codingPlatformRepository.findByPlatformNameIgnoreCase(platformName.trim())
+        CodingPlatform platform = codingPlatformRepository.findByPlatformNameIgnoreCase(normalizedName)
                 .orElseGet(() -> codingPlatformRepository.save(
-                        new CodingPlatform(platformName.trim(), defaultWeight, true)
+                        new CodingPlatform(normalizedName, defaultWeight, true)
                 ));
+        if (seedContext != null) {
+            seedContext.platforms.put(normalizedName.toUpperCase(Locale.ROOT), platform);
+        }
+        return platform;
     }
 
     /**
@@ -554,13 +679,16 @@ public class ExcelImportService {
                 map.put("WEEKLY_MCQ", c);
             }
 
-            // Degre.AI
-            else if (upper.matches(".*(DEGRE\\s*ID|DEGREID|DEGREE\\s*ID).*")) {
-                map.put("DEGRE_ID", c);
-            } else if (upper.matches(".*(DEGRE\\s*SOLVED|DEGRE.*PROBLEMS).*")) {
-                map.put("DEGRE_SOLVED", c);
-            } else if (upper.matches(".*(DEGRE.*(SCORE|AVG|AVERAGE)).*")) {
-                map.put("DEGRE_AVG", c);
+            // Digri, including legacy workbook headings
+            else if (upper.matches(".*(DIGRI\\s*ID|DEGRE\\s*ID|DEGREID|DEGREE\\s*ID).*")) {
+                map.put("DIGRI_ID", c);
+            } else if (upper.matches(".*(DIGRI\\s*SOLVED|DEGRE\\s*SOLVED|DEGRE.*PROBLEMS).*")) {
+                map.put("DIGRI_SOLVED", c);
+            } else if (upper.matches(".*(DIGRI.*(SCORE|AVG|AVERAGE)|DEGRE.*(SCORE|AVG|AVERAGE)).*")) {
+                map.put("DIGRI_AVG", c);
+                if (upper.contains("SCORE") && !upper.contains("AVG") && !upper.contains("AVERAGE")) {
+                    map.put("DIGRI_SCORE", c);
+                }
             }
 
             // AtCoder
@@ -585,14 +713,16 @@ public class ExcelImportService {
         return map;
     }
 
-    private List<Integer> findDegreAssessmentColumns(Row headerRow, Map<String, Integer> colMap, String sheetName, String sheetPlatform) {
+    private List<Integer> findDigriAssessmentColumns(Row headerRow, Map<String, Integer> colMap, String sheetName, String sheetPlatform) {
         List<Integer> cols = new ArrayList<>();
         if (headerRow == null) return cols;
 
-        // Degre.AI assessment columns must only be processed if the sheet is actually a Degre.AI sheet
-        boolean isDegreSheet = "Degre.AI".equalsIgnoreCase(sheetPlatform)
-                || (sheetName != null && (sheetName.toLowerCase().contains("degre") || sheetName.toLowerCase().contains("degree")));
-        if (!isDegreSheet) {
+        String normalizedSheetName = sheetName == null ? "" : sheetName.toLowerCase(Locale.ROOT);
+        boolean isDigriSheet = "Digri".equalsIgnoreCase(sheetPlatform)
+                || normalizedSheetName.contains("digri")
+                || normalizedSheetName.contains("degre")
+                || normalizedSheetName.contains("degree");
+        if (!isDigriSheet) {
             return cols;
         }
 
@@ -612,8 +742,8 @@ public class ExcelImportService {
             }
         }
 
-        // 2. Fallback: If no explicit patterns matched, but sheet name indicates Degre.AI
-        if (cols.isEmpty() && (sheetName.toLowerCase().contains("degre") || sheetName.toLowerCase().contains("degree"))) {
+        // 2. Fallback: use non-identity fields as marks on explicitly named Digri sheets.
+        if (cols.isEmpty() && isDigriSheet) {
             for (Cell cell : headerRow) {
                 int c = cell.getColumnIndex();
                 if (knownCols.contains(c)) continue;
@@ -630,15 +760,17 @@ public class ExcelImportService {
     }
 
     private String detectPlatformForSheet(String sheetName, Map<String, Integer> colMap) {
-        String sn = sheetName.toLowerCase();
+        String sn = sheetName.toLowerCase(Locale.ROOT);
         if (sn.contains("leetcode") || colMap.containsKey("LEETCODE_ID") || colMap.containsKey("CONTEST_RATING") || colMap.containsKey("GLOBAL_RANK")) {
             return "LeetCode";
         }
-        if (sn.contains("degre") || sn.contains("degree") || colMap.containsKey("DEGRE_AVG") || colMap.containsKey("DEGRE_ID")) {
-            return "Degre.AI";
+        if (sn.contains("digri") || sn.contains("degre") || sn.contains("degree")
+                || colMap.containsKey("DIGRI_AVG") || colMap.containsKey("DIGRI_ID") || colMap.containsKey("DIGRI_SCORE")) {
+            return "Digri";
         }
-        if (colMap.containsKey("WEEKLY_CODE") || colMap.containsKey("WEEKLY_MCQ") || sn.contains("ranking") || sn.contains("candidate") || sn.contains("assessment")) {
-            return "Weekly";
+        if (colMap.containsKey("WEEKLY_CODE") || colMap.containsKey("WEEKLY_MCQ")
+                || colMap.containsKey("WEEKLY_SCORE") || sn.contains("ranking") || sn.contains("candidate") || sn.contains("assessment")) {
+            return "Digri";
         }
         if (sn.contains("pgp") || sn.contains("skillrack") || colMap.containsKey("PROGRAMS_SOLVED") || colMap.containsKey("TOTAL_POINTS") || colMap.containsKey("DC") || colMap.containsKey("DT")) {
             return "SkillRack";

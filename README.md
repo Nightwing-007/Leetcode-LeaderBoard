@@ -27,7 +27,8 @@ Leetcode-LeaderBoard/
 │   │   └── service/              # Excel import/seeding, leaderboard, sync
 │   ├── src/main/resources/
 │   │   ├── application.properties # Database and app settings
-│   │   └── schema.sql            # PostgreSQL DDL table definitions
+│   │   ├── schema.sql            # Active PostgreSQL schema, bands, and ranking views
+│   │   └── db/migration/          # Versioned SQL migration scripts
 │   └── pom.xml
 │
 ├── Platform scores/              # Dated LeetCode and PGP/SkillRack report snapshots
@@ -57,9 +58,7 @@ mvn spring-boot:run
 ```
 The REST API will start at `http://localhost:8080`.
 
-### Optional: Seed an Empty Database from the Root Workbooks
-
-The opt-in seeder currently imports the root-level PGP, candidate assessment, and LeetCode workbooks through the existing Excel importer. It validates that all three files are readable, runs the imports transactionally, and refuses to run if student, account, performance, or assessment data already exists. It is disabled by default. From `backend/`, run it against the intended PostgreSQL database:
+### Optional: Seed an Empty Database from Dated Snapshots
 
 ```powershell
 $env:SEED_ENABLED = "true"
@@ -67,7 +66,11 @@ $env:SPRING_MAIN_WEB_APPLICATION_TYPE = "none"
 .\mvnw.cmd spring-boot:run
 ```
 
-By default, the workbook directory is the repository root (`..` from `backend/`). Override it with `SEED_SOURCE_DIRECTORY` if the workbooks are elsewhere. The platform catalog is initialized by `schema.sql`; leaderboard views are derived and are not seeded directly. **This seeder has not yet been updated to load the dated `Platform scores/` folders or preserve weekly history, and it has not been run against a database.**
+By default, `SEED_SOURCE_DIRECTORY` points to `../Platform scores` when run from `backend/`. The seeder discovers `score - dd.MM.yyyy` directories in date order, imports LeetCode workbooks and only the intended `PGP Report` sheet from each PGP workbook, and tags the imports with the folder date. It refuses to run if student data or week history already exists. All imports run in one transaction; any failed or malformed workbook rolls the batch back. The seeder is disabled by default and has **not** been run against a live database.
+
+The local `Platform scores/` workbook files are intentionally ignored by Git because they contain student-identifiable records. Keep them on the trusted machine used for seeding.
+
+Admin uploads accept an optional ISO date week key, for example `POST /api/v1/admin/upload?weekId=2026-10-09` with a multipart `file`. If omitted, the current ISO date is used. `/api/v1/admin/upload-excel` remains an alias for compatibility.
 
 ### 3. Run the React Frontend
 1. Open terminal in `frontend/`:
@@ -93,52 +96,60 @@ The web application will open at `http://localhost:3000` (or `http://localhost:5
 
 ---
 
-## Database Design and Implementation Status
+## Rolling CT Design and Implementation Status
 
 ### Active backend schema
 
-The backend runs `backend/src/main/resources/schema.sql`, which defines five main tables:
+The active database keeps the existing core tables and adds week history, score configuration, and archive tables:
 
 | Table | Purpose |
 |---|---|
 | `students` | Student identity and current department, batch, year, section, and gender |
-| `coding_platforms` | Platform catalog, active state, and CT weight |
+| `coding_platforms` | Platform catalog and CT weight; includes LeetCode, Codeforces, SkillRack, AtCoder, and Digri |
 | `platform_accounts` | A student's username on a platform |
-| `platform_performance` | The current performance metrics for a student/platform pair |
-| `assessments` | Individual assessment results |
+| `platform_performance` | Current-platform cache synchronized from the latest active week |
+| `assessments` | Individual assessment marks with an optional week key |
+| `tracking_weeks` | ISO-date week key, week date, active state, and archive timestamp |
+| `weekly_platform_performance` | Raw metrics and normalized score per student/platform/week |
+| `archived_platform_performance` | Same-database archive of performance rows rolled out of the active window |
+| `archived_assessments` | Same-database archive of assessment rows rolled out of the active window |
+| `platform_score_bands` | Editable metric thresholds and 0–100 scores for rank/points normalization |
 
-The SQL ranking views (`v_student_overall_scores` and the `v_rank_*` views) derive composite scores and leaderboards from those tables; they are not seed targets. The current schema stores one current performance row per student/platform and does **not** store the five-week window or an archive.
+`schema.sql` is used by application SQL initialization. `db/migration/V3__five_week_rolling_ct.sql` carries the additive PostgreSQL upgrade path for an existing database. It renames legacy `Degre.AI` platform rows to `Digri`. The views `v_student_overall_scores` and `v_rank_*` remain the public ranking layer.
 
-`college_dashboard_schema_v2.sql` is a separate, more detailed weekly-cycle design. It is not loaded by the application and uses a different model. The planned implementation will extend the active backend schema rather than silently switching the application to that alternative.
+`college_dashboard_schema_v2.sql` remains a separate, unused schema. The application extends its existing backend model rather than switching to that alternative.
+
+### Current scoring rules
+
+Weights are LeetCode 30%, Codeforces 20%, SkillRack 10%, AtCoder 20%, and Digri 20%. Available non-null platform scores are dynamically reweighted to a 0–100 result. Codeforces and AtCoder remain unscored (`NULL`) until their rank bands are configured. Digri uses the assessment marks directly on a 0–100 scale and averages individual marks from active weeks.
+
+The rank bands below were selected from pooled observations in the four supplied snapshots. Smaller global ranks are better; points and solved counts are higher-is-better. Bands are data in `platform_score_bands`, not hard-coded in application logic.
+
+| Platform metric | Normalized score bands |
+|---|---|
+| LeetCode global rank | `<=125,000: 100`, `<=235,000: 75`, `<=440,000: 55`, `<=730,000: 35`, `>730,000: 15` |
+| LeetCode problems solved (used when rank is absent) | `>=400: 100`, `>=235: 75`, `>=125: 55`, `>=60: 35`, otherwise `15` |
+| SkillRack global rank | `<=20,000: 100`, `<=50,000: 75`, `<=100,000: 55`, `<=160,000: 35`, `>160,000: 15` |
+| SkillRack points (used when rank is absent) | `>=3,500: 100`, `>=2,700: 75`, `>=1,900: 55`, `>=950: 35`, otherwise `15` |
+
+The pooled rank distributions were: LeetCode `n=6,251`, p10/p25/median/p75/p90 ≈ `126k/233k/440k/729k/832k`; SkillRack `n=14,442`, ≈ `17k/29k/50k/101k/162k`. The fallback measures were also inspected: LeetCode solved-count `n=12,013` and SkillRack points `n=14,243`. These are pooled rows across snapshots, so some students appear more than once.
+
+The 09, 16, 24, and 30 October 2026 directories are treated as the sequential week IDs `2026-10-09`, `2026-10-16`, `2026-10-24`, and `2026-10-30`. The October 24 LeetCode export filename says October 23; its containing folder date is the agreed week key. The supplied snapshots contain LeetCode and PGP/SkillRack data, not Codeforces, AtCoder, or Digri assessments; those missing values are not treated as zero.
 
 ### Completed
 
-- Added an opt-in seeder (`SEED_ENABLED=true`) and an `InputStream` path in the Excel importer so seed imports can reuse the existing parsing logic.
-- Added an empty-dataset guard, workbook prevalidation, transactional import flow, and focused seeder tests.
-- Added a test-only H2 configuration so backend tests do not require a local PostgreSQL instance.
-- Built the frontend and ran the backend test suite successfully.
-- Inspected the uploaded `Platform scores/` folder. Its four dated snapshots are 09, 16, 24, and 30 October 2026. They span 21 days, with intervals of 7, 8, and 6 days; the user confirmed these dates should be treated as sequential week IDs.
-- The `Platform scores/` workbooks are excluded from Git because they contain student-identifiable records; keep them local for seeding.
-- Confirmed those folders contain LeetCode and PGP/SkillRack reports, but no Codeforces, AtCoder, or Digri assessment reports. Digri is intentionally missing for these weeks; missing metrics should be excluded and the remaining available weights renormalized.
-- Confirmed the planned weights: LeetCode 30%, Codeforces 20%, SkillRack 10%, AtCoder 20%, and Digri 20%. LeetCode is the largest individual weight.
+- Added the `tracking_weeks`, `weekly_platform_performance`, archive, and editable score-band schema, plus the V3 PostgreSQL migration.
+- Reworked overall-score and dependent topper views to use the latest active week for rank-band platforms, Digri's active-week assessment average, missing-score exclusion, normalized weighting, and existing category tiers.
+- Added week-aware imports to `ExcelImportService`; `/api/v1/admin/upload` accepts `weekId` and defaults to today's ISO date. The legacy `/upload-excel` route remains available.
+- Added same-week replacement by imported platform, a transaction-serialized five-active-week window, oldest-week archival, and latest-week synchronization of `platform_performance`.
+- Updated the opt-in seeder to discover dated snapshot directories in chronological order, select the intended LeetCode and PGP sheets, preserve the empty-database guard, and fail the whole seed transaction on invalid data.
+- Renamed the platform to Digri in SQL, backend logic/DTOs/controllers, and frontend labels. The student-save DTO accepts legacy `degre*` request fields as input aliases.
+- Added tests for four-week seeder discovery, sequential weekly imports, replacement, six-week rollover, Digri mark averaging and missing-weight renormalization, points fallback, and rollback after a malformed workbook.
+- Kept student workbooks ignored by Git. The seeder has not been run against the live database.
 
-### Not yet implemented
+### Remaining work and operational cautions
 
-- The current seeder still reads the three root-level workbooks; it does not consume `Platform scores/` or assign the four confirmed week IDs.
-- There are no week-keyed performance tables, same-week replacement behavior, rolling five-week window, or same-database archive.
-- CT scoring still uses the current SQL-view calculation. The per-platform fixed rank-band scoring and Digri's average over the latest five weekly assessments are not implemented.
-- The database and importer still use the platform name `Degre.AI` in places; the agreed name is `Digri`.
-- Codeforces and AtCoder rank data is not present in the supplied workbooks, so their platform-specific rank bands cannot yet be calibrated from these files.
-- The seed command has not been run against any PostgreSQL database. The four dated snapshots have not been loaded into the database.
-
-The previously discussed LeetCode and SkillRack rank cutoffs are **provisional** and have not been recalculated using the new four-week folder data or added to the application. They should be finalized as platform-specific bands before enabling CT scoring with them.
-
-### Planned work to complete the rolling CT design
-
-1. Recalculate and approve fixed rank bands per platform from available rank reports; leave Codeforces/AtCoder bands pending until their rank data is available. Digri assessment marks will be scored directly.
-2. Extend the active schema with explicit week IDs, week-level performance records, and an archive table in the same PostgreSQL database. Preserve existing application tables and API compatibility.
-3. Update workbook ingestion to select the intended report sheets and associate each import with its confirmed week ID. Re-uploading the same week should replace that week's records without shifting the window.
-4. Implement the five-week window: retain the latest five weeks in the active set and move the oldest week to the archive when a sixth week is added. Do not treat missing Digri records in the supplied four weeks as zero.
-5. Update the CT view/calculation to apply the confirmed weights, platform-specific rank bands, the average of available Digri scores from the latest five weeks, missing-metric renormalization, and the existing CT category labels.
-6. Update the seeder to load the four dated folders as historical snapshots, add validation for incomplete/malformed weekly data, and test replacement, window rollover, archive, missing metrics, and rollback behavior.
-7. Once the schema, importer, and tests are ready, run the seeder only against the intended database after confirming that its data is safe to initialize.
+- No Codeforces or AtCoder rank reports were supplied; their normalized scores intentionally remain null until rank data and bands are approved.
+- The four historical snapshots have not been loaded into PostgreSQL. Verify the target database is empty and configured correctly before explicitly enabling the seeder; it refuses non-empty student/week datasets.
+- Test coverage uses H2 for automated verification. Apply `V3__five_week_rolling_ct.sql` to an existing PostgreSQL database and validate the ranking views against PostgreSQL before production rollout.
+- Existing records in `platform_performance` without week-keyed snapshots do not participate in the new weekly scoring view until their corresponding week data is ingested.

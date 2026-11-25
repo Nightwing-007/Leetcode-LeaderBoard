@@ -42,10 +42,10 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
     codeforcesId: '',
     codeforcesRating: 1350,
     codeforcesSolved: 190,
-    // Degre.AI
-    degreId: '',
-    degreScore: 88.5,
-    degreSolved: 120
+    // Digri
+    digriId: '',
+    digriScore: 88.5,
+    digriSolved: 120
   });
 
   useEffect(() => {
@@ -87,10 +87,10 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
         codeforcesId: studentToEdit.codeforcesId || studentToEdit.codeforcesUsername || '',
         codeforcesRating: studentToEdit.codeforcesRating ?? 0,
         codeforcesSolved: studentToEdit.codeforcesSolved ?? 0,
-        // Degre.AI
-        degreId: studentToEdit.degreId || studentToEdit.degreUsername || '',
-        degreScore: studentToEdit.degreScore ?? studentToEdit.degreAiAssessmentScore ?? 0,
-        degreSolved: studentToEdit.degreSolved ?? 0
+        // Digri; read legacy property names from existing records.
+        digriId: studentToEdit.digriId || studentToEdit.degreId || studentToEdit.digriUsername || '',
+        digriScore: studentToEdit.digriScore ?? studentToEdit.degreScore ?? studentToEdit.degreAiAssessmentScore ?? 0,
+        digriSolved: studentToEdit.digriSolved ?? studentToEdit.degreSolved ?? 0
       });
     } else {
       setFormData({
@@ -126,9 +126,9 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
         codeforcesId: '',
         codeforcesRating: 1350,
         codeforcesSolved: 190,
-        degreId: '',
-        degreScore: 88.5,
-        degreSolved: 120
+        digriId: '',
+        digriScore: 88.5,
+        digriSolved: 120
       });
     }
   }, [studentToEdit, isOpen]);
@@ -176,10 +176,10 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
       codeforcesId: formData.codeforcesId.trim(),
       codeforcesRating: Number(formData.codeforcesRating) || 0,
       codeforcesSolved: Number(formData.codeforcesSolved) || 0,
-      // Degre.AI
-      degreId: formData.degreId.trim(),
-      degreScore: Number(formData.degreScore) || 0,
-      degreSolved: Number(formData.degreSolved) || 0,
+      // Digri
+      digriId: formData.digriId.trim(),
+      digriScore: Number(formData.digriScore) || 0,
+      digriSolved: Number(formData.digriSolved) || 0,
       // Legacy nested structures for backward compatibility
       leetcode: {
         leetcodeId: formData.leetcodeId.trim(),
@@ -338,7 +338,7 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
                 { id: 'skillrack', label: 'SkillRack / PGP', icon: <Zap size={14} /> },
                 { id: 'atcoder', label: 'AtCoder', icon: <Globe size={14} /> },
                 { id: 'codeforces', label: 'Codeforces', icon: <Award size={14} /> },
-                { id: 'degre', label: 'Degre.AI', icon: <Cpu size={14} /> },
+                { id: 'digri', label: 'Digri', icon: <Cpu size={14} /> },
               ].map(tab => (
                 <button
                   type="button"
@@ -489,21 +489,21 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
             </div>
           )}
 
-          {/* Tab 5: Degre.AI */}
-          {activePlatformTab === 'degre' && (
+          {/* Tab 5: Digri */}
+          {activePlatformTab === 'digri' && (
             <div style={{ background: 'var(--bg-primary)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', marginBottom: '1rem' }}>
               <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.6rem' }}>
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Degre.AI ID / Email</span>
-                  <input type="text" placeholder="degre_id" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.degreId} onChange={(e) => setFormData({ ...formData, degreId: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Digri ID / Email</span>
+                  <input type="text" placeholder="digri_id" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.digriId} onChange={(e) => setFormData({ ...formData, digriId: e.target.value })} />
                 </div>
                 <div>
                   <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Assessment Score</span>
-                  <input type="number" step="0.1" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.degreScore} onChange={(e) => setFormData({ ...formData, degreScore: e.target.value })} />
+                  <input type="number" min="0" max="100" step="0.1" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.digriScore} onChange={(e) => setFormData({ ...formData, digriScore: e.target.value })} />
                 </div>
                 <div>
                   <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Problems Solved</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.degreSolved} onChange={(e) => setFormData({ ...formData, degreSolved: e.target.value })} />
+                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.digriSolved} onChange={(e) => setFormData({ ...formData, digriSolved: e.target.value })} />
                 </div>
               </div>
             </div>

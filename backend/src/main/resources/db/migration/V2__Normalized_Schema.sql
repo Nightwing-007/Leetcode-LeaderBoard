@@ -6,7 +6,7 @@ CREATE TABLE coding_platforms (
 );
 
 INSERT INTO coding_platforms (platform_name, weight_percentage) VALUES 
-    ('LeetCode', 30.00), ('SkillRack', 10.00), ('AtCoder', 20.00), ('Codeforces', 20.00), ('Degre.AI', 20.00)
+    ('LeetCode', 30.00), ('SkillRack', 10.00), ('AtCoder', 20.00), ('Codeforces', 20.00), ('Digri', 20.00)
 ON CONFLICT (platform_name) DO UPDATE SET weight_percentage = EXCLUDED.weight_percentage;
 
 CREATE TABLE IF NOT EXISTS students (
@@ -70,7 +70,7 @@ WITH platform_weights AS (
         COALESCE(MAX(CASE WHEN UPPER(platform_name) = 'SKILLRACK' THEN weight_percentage END), 10.00) AS w_sr,
         COALESCE(MAX(CASE WHEN UPPER(platform_name) = 'ATCODER' THEN weight_percentage END), 20.00) AS w_ac,
         COALESCE(MAX(CASE WHEN UPPER(platform_name) = 'CODEFORCES' THEN weight_percentage END), 20.00) AS w_cf,
-        COALESCE(MAX(CASE WHEN UPPER(platform_name) LIKE 'DEGRE%' THEN weight_percentage END), 20.00) AS w_dg
+        COALESCE(MAX(CASE WHEN UPPER(platform_name) = 'DIGRI' THEN weight_percentage END), 20.00) AS w_dg
     FROM coding_platforms
 ),
 leetcode_pct AS (
@@ -109,14 +109,14 @@ atcoder_pct AS (
         ON pp.student_id = s.id
        AND pp.platform_id = (SELECT id FROM coding_platforms WHERE UPPER(platform_name) = 'ATCODER' LIMIT 1)
 ),
-degre_pct AS (
+digri_pct AS (
     SELECT
         s.id AS student_id,
         PERCENT_RANK() OVER (ORDER BY pp.assessment_score ASC NULLS FIRST) AS pct
     FROM students s
     LEFT JOIN platform_performance pp
         ON pp.student_id = s.id
-       AND pp.platform_id = (SELECT id FROM coding_platforms WHERE UPPER(platform_name) LIKE 'DEGRE%' LIMIT 1)
+       AND pp.platform_id = (SELECT id FROM coding_platforms WHERE UPPER(platform_name) = 'DIGRI' LIMIT 1)
 ),
 base_cumulative AS (
     SELECT
@@ -139,7 +139,7 @@ base_cumulative AS (
     JOIN skillrack_pct sr ON sr.student_id = s.id
     JOIN atcoder_pct ac ON ac.student_id = s.id
     JOIN codeforces_pct cf ON cf.student_id = s.id
-    JOIN degre_pct dg ON dg.student_id = s.id
+    JOIN digri_pct dg ON dg.student_id = s.id
 ),
 final_scores AS (
     SELECT

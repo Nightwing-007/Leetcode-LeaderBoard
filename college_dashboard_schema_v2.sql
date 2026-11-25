@@ -18,7 +18,7 @@
 -- FINAL CT WEIGHTS:
 --   LeetCode    30%
 --   SkillRack   10%
---   Degre.AI    20%
+--   Digri       20%
 --   AtCoder     20%
 --   Codeforces  20%
 --
@@ -1214,7 +1214,7 @@ INSERT INTO platforms (
 VALUES
     ('LEETCODE',  'LeetCode',   30.00, 'rating', 0, 3000, true),
     ('SKILLRACK', 'SkillRack',  10.00, 'rating', 0, 1000, true),
-    ('DEGREE_AI', 'Degre.AI',   20.00, 'rating', 0, 1000, true),
+    ('DIGRI', 'Digri',   20.00, 'rating', 0, 1000, true),
     ('ATCODER',   'AtCoder',    20.00, 'rating', 0, 4000, true),
     ('CODEFORCES','Codeforces', 20.00, 'rating', 0, 4000, true)
 ON CONFLICT (platform_code) DO NOTHING;

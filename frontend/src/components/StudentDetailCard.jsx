@@ -110,7 +110,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
     if (n.includes('skill') || n.includes('pgp')) return <Zap size={20} color="#FFB800" />;
     if (n.includes('atcoder')) return <Globe size={20} color="#3B82F6" />;
     if (n.includes('codeforces')) return <Award size={20} color="#EF4444" />;
-    if (n.includes('degre')) return <Cpu size={20} color="#10B981" />;
+    if (n.includes('digri') || n.includes('degre')) return <Cpu size={20} color="#10B981" />;
     return <Trophy size={20} color="var(--sece-gold-500)" />;
   };
 

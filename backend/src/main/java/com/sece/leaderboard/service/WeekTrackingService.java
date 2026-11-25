@@ -1,0 +1,249 @@
+package com.sece.leaderboard.service;
+
+import com.sece.leaderboard.entity.*;
+import com.sece.leaderboard.repository.*;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.time.LocalDate;
+import java.time.ZonedDateTime;
+import java.util.Collection;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
+
+@Service
+public class WeekTrackingService {
+
+    private static final BigDecimal ZERO = BigDecimal.ZERO;
+    private static final BigDecimal HUNDRED = BigDecimal.valueOf(100);
+
+    private final TrackingWeekRepository trackingWeekRepository;
+    private final WeeklyPlatformPerformanceRepository weeklyPerformanceRepository;
+    private final ArchivedPlatformPerformanceRepository archivedPerformanceRepository;
+    private final ArchivedAssessmentRepository archivedAssessmentRepository;
+    private final PlatformScoreBandRepository scoreBandRepository;
+    private final AssessmentRepository assessmentRepository;
+    private final PlatformPerformanceRepository platformPerformanceRepository;
+    private final JdbcTemplate jdbcTemplate;
+
+    public WeekTrackingService(TrackingWeekRepository trackingWeekRepository,
+                               WeeklyPlatformPerformanceRepository weeklyPerformanceRepository,
+                               ArchivedPlatformPerformanceRepository archivedPerformanceRepository,
+                               ArchivedAssessmentRepository archivedAssessmentRepository,
+                               PlatformScoreBandRepository scoreBandRepository,
+                               AssessmentRepository assessmentRepository,
+                               PlatformPerformanceRepository platformPerformanceRepository,
+                               JdbcTemplate jdbcTemplate) {
+        this.trackingWeekRepository = trackingWeekRepository;
+        this.weeklyPerformanceRepository = weeklyPerformanceRepository;
+        this.archivedPerformanceRepository = archivedPerformanceRepository;
+        this.archivedAssessmentRepository = archivedAssessmentRepository;
+        this.scoreBandRepository = scoreBandRepository;
+        this.assessmentRepository = assessmentRepository;
+        this.platformPerformanceRepository = platformPerformanceRepository;
+        this.jdbcTemplate = jdbcTemplate;
+    }
+
+    @Transactional
+    public TrackingWeek beginWeek(LocalDate weekDate) {
+        lockWeekWindow();
+        String weekId = weekDate.toString();
+        TrackingWeek existing = trackingWeekRepository.findById(weekId).orElse(null);
+        if (existing != null) {
+            if (!existing.isActive()) {
+                throw new IllegalArgumentException("Week " + weekId + " has already been archived and cannot be replaced.");
+            }
+            return existing;
+        }
+
+        TrackingWeek latestActive = trackingWeekRepository.findTopByActiveTrueOrderByWeekDateDesc().orElse(null);
+        if (latestActive != null && weekDate.isBefore(latestActive.getWeekDate())) {
+            throw new IllegalArgumentException(
+                    "New week " + weekId + " must not precede the latest active week " + latestActive.getWeekId() + "."
+            );
+        }
+
+        TrackingWeek newWeek = trackingWeekRepository.saveAndFlush(new TrackingWeek(weekDate));
+        List<TrackingWeek> activeWeeks = trackingWeekRepository.findByActiveTrueOrderByWeekDateAsc();
+        while (activeWeeks.size() > 5) {
+            archiveWeek(activeWeeks.get(0));
+            activeWeeks = trackingWeekRepository.findByActiveTrueOrderByWeekDateAsc();
+        }
+        return newWeek;
+    }
+
+    @Transactional
+    public void replaceWeekData(TrackingWeek week, Collection<Integer> platformIds) {
+        if (platformIds == null || platformIds.isEmpty()) {
+            return;
+        }
+        weeklyPerformanceRepository.deleteByTrackingWeekWeekIdAndPlatformIdIn(week.getWeekId(), platformIds);
+        assessmentRepository.deleteByTrackingWeekWeekIdAndPlatformIdIn(week.getWeekId(), platformIds);
+        weeklyPerformanceRepository.flush();
+        assessmentRepository.flush();
+    }
+
+    @Transactional(readOnly = true)
+    public Map<WeeklyPerformanceKey, WeeklyPlatformPerformance> loadWeeklyPerformanceCache(
+            TrackingWeek week, Collection<Integer> platformIds
+    ) {
+        Map<WeeklyPerformanceKey, WeeklyPlatformPerformance> cache = new HashMap<>();
+        weeklyPerformanceRepository.findByTrackingWeekWeekIdAndPlatformIdIn(week.getWeekId(), platformIds)
+                .forEach(row -> cache.put(keyFor(row), row));
+        return cache;
+    }
+
+    @Transactional
+    public void saveWeeklyPerformance(TrackingWeek week, Student student, CodingPlatform platform,
+                                     PlatformPerformance performance,
+                                     Map<WeeklyPerformanceKey, WeeklyPlatformPerformance> cache) {
+        BigDecimal normalizedScore = normalizeScore(platform, performance);
+        WeeklyPerformanceKey key = new WeeklyPerformanceKey(student.getId(), platform.getId(), week.getWeekId());
+        WeeklyPlatformPerformance weeklyPerformance = cache.get(key);
+        if (weeklyPerformance == null) {
+            weeklyPerformance = weeklyPerformanceRepository.save(
+                    new WeeklyPlatformPerformance(student, platform, week, performance, normalizedScore)
+            );
+            cache.put(key, weeklyPerformance);
+        } else {
+            weeklyPerformance.updateFrom(performance, normalizedScore);
+        }
+    }
+
+    @Transactional
+    public void refreshCurrentPerformance() {
+        List<Integer> platformIds = weeklyPerformanceRepository.findDistinctPlatformIds();
+        if (platformIds.isEmpty()) {
+            return;
+        }
+
+        TrackingWeek latestActive = trackingWeekRepository.findTopByActiveTrueOrderByWeekDateDesc().orElse(null);
+        platformPerformanceRepository.deleteByPlatformIdIn(platformIds);
+        platformPerformanceRepository.flush();
+        if (latestActive == null) {
+            return;
+        }
+
+        List<WeeklyPlatformPerformance> latestRows =
+                weeklyPerformanceRepository.findByTrackingWeekWeekIdAndPlatformIdIn(latestActive.getWeekId(), platformIds);
+        List<PlatformPerformance> currentRows = latestRows.stream()
+                .map(this::toCurrentPerformance)
+                .toList();
+        platformPerformanceRepository.saveAll(currentRows);
+    }
+
+    private void archiveWeek(TrackingWeek week) {
+        ZonedDateTime archivedAt = ZonedDateTime.now();
+        List<WeeklyPlatformPerformance> performances =
+                weeklyPerformanceRepository.findByTrackingWeekWeekId(week.getWeekId());
+        archivedPerformanceRepository.saveAll(
+                performances.stream().map(row -> new ArchivedPlatformPerformance(row, archivedAt)).toList()
+        );
+        weeklyPerformanceRepository.deleteAll(performances);
+
+        List<Assessment> assessments = assessmentRepository.findByTrackingWeekWeekId(week.getWeekId());
+        archivedAssessmentRepository.saveAll(
+                assessments.stream().map(row -> new ArchivedAssessment(row, archivedAt)).toList()
+        );
+        assessmentRepository.deleteAll(assessments);
+
+        week.setActive(false);
+        week.setArchivedAt(archivedAt);
+        trackingWeekRepository.save(week);
+    }
+
+    private void lockWeekWindow() {
+        jdbcTemplate.execute((ConnectionCallback<Void>) connection -> {
+            if ("PostgreSQL".equalsIgnoreCase(connection.getMetaData().getDatabaseProductName())) {
+                try (var statement = connection.createStatement()) {
+                    statement.execute("SELECT pg_advisory_xact_lock(7816243901)");
+                }
+            }
+            return null;
+        });
+    }
+
+    private BigDecimal normalizeScore(CodingPlatform platform, PlatformPerformance performance) {
+        String platformName = platform.getPlatformName().trim().toUpperCase();
+        if (platformName.equals("DIGRI")) {
+            BigDecimal mark = performance.getAssessmentScore();
+            if (mark == null) {
+                return null;
+            }
+            if (mark.compareTo(ZERO) < 0 || mark.compareTo(HUNDRED) > 0) {
+                throw new IllegalArgumentException("Digri assessment marks must be between 0 and 100.");
+            }
+            return mark;
+        }
+
+        String metricKey;
+        BigDecimal metricValue;
+        if (platformName.equals("LEETCODE")) {
+            if (performance.getGlobalRank() != null && performance.getGlobalRank() > 0) {
+                metricKey = "global_rank";
+                metricValue = BigDecimal.valueOf(performance.getGlobalRank());
+            } else if (performance.getProblemsSolved() != null && performance.getProblemsSolved() > 0) {
+                metricKey = "problems_solved";
+                metricValue = BigDecimal.valueOf(performance.getProblemsSolved());
+            } else {
+                return null;
+            }
+        } else if (platformName.equals("SKILLRACK")) {
+            if (performance.getGlobalRank() != null && performance.getGlobalRank() > 0) {
+                metricKey = "global_rank";
+                metricValue = BigDecimal.valueOf(performance.getGlobalRank());
+            } else if (performance.getRating() != null && performance.getRating().signum() > 0) {
+                metricKey = "points";
+                metricValue = performance.getRating();
+            } else {
+                return null;
+            }
+        } else {
+            return null;
+        }
+
+        return scoreBandRepository.findByPlatformIdAndMetricKeyOrderByNormalizedScoreDesc(
+                        platform.getId(), metricKey
+                ).stream()
+                .filter(band -> matches(band, metricValue))
+                .map(PlatformScoreBand::getNormalizedScore)
+                .findFirst()
+                .orElse(null);
+    }
+
+    private boolean matches(PlatformScoreBand band, BigDecimal value) {
+        int comparison = value.compareTo(band.getThresholdValue());
+        return switch (band.getComparisonOperator()) {
+            case "LTE" -> comparison <= 0;
+            case "GTE" -> comparison >= 0;
+            case "GT" -> comparison > 0;
+            default -> false;
+        };
+    }
+
+    private PlatformPerformance toCurrentPerformance(WeeklyPlatformPerformance weekly) {
+        PlatformPerformance current = new PlatformPerformance(weekly.getStudent(), weekly.getPlatform());
+        current.setProblemsSolved(weekly.getProblemsSolved());
+        current.setRating(weekly.getRating());
+        current.setAssessmentScore(weekly.getAssessmentScore());
+        current.setGlobalRank(weekly.getGlobalRank());
+        current.setAssessmentRank(weekly.getAssessmentRank());
+        current.setContestRating(weekly.getContestRating());
+        current.setUpdatedAt(weekly.getUpdatedAt());
+        return current;
+    }
+
+    private WeeklyPerformanceKey keyFor(WeeklyPlatformPerformance performance) {
+        return new WeeklyPerformanceKey(
+                performance.getStudent().getId(),
+                performance.getPlatform().getId(),
+                performance.getTrackingWeek().getWeekId()
+        );
+    }
+
+    public record WeeklyPerformanceKey(Long studentId, Integer platformId, String weekId) {}
+}
