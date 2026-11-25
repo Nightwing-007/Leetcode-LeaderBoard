@@ -29,10 +29,15 @@ import {
   CATEGORY_COLORS
 } from '../utils/analyticsAggregator';
 
-function AnimatedValue({ value, suffix = '' }) {
+function AnimatedValue({ value, prefix = '', suffix = '' }) {
+  if (value === null || value === undefined || !Number.isFinite(Number(value))) {
+    return <>—</>;
+  }
+
   const animated = useCountUp(value, 900);
   return (
     <>
+      {prefix}
       {typeof value === 'number' && !Number.isInteger(value)
         ? Number(animated).toFixed(1)
         : animated.toLocaleString()}
@@ -114,7 +119,7 @@ function CategoryTooltip({ active, payload, label }) {
   );
 }
 
-export function AnalyticsView({ students = [], data, activeTab = 'college', dashboardStats = null }) {
+export function AnalyticsView({ students = [], data, activeTab = 'college' }) {
   const [chartMode, setChartMode] = useState('stacked'); // 'stacked' | 'grouped'
 
   // Standardize input data (accept either data or students prop, unpaginated)
@@ -124,7 +129,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
     return [];
   }, [data, students]);
 
-  const totalStudents = dashboardStats?.totalStudents ?? effectiveStudents.length;
+  const totalStudents = effectiveStudents.length;
 
   // Aggregate Category breakdown per Department using our hardened utility
   const departmentCategoryData = useMemo(() => {
@@ -133,13 +138,14 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
 
   // Overall totals across categories for summary badges
   const categoryTotals = useMemo(() => {
-    const totals = { Elite: 0, Specialist: 0, Challenger: 0, Solver: 0, Starter: 0 };
+    const totals = { Elite: 0, Specialist: 0, Challenger: 0, Solver: 0, Starter: 0, Unscored: 0 };
     departmentCategoryData.forEach((dept) => {
       totals.Elite += dept.Elite || 0;
       totals.Specialist += dept.Specialist || 0;
       totals.Challenger += dept.Challenger || 0;
       totals.Solver += dept.Solver || 0;
       totals.Starter += dept.Starter || 0;
+      totals.Unscored += dept.Unscored || 0;
     });
     return totals;
   }, [departmentCategoryData]);
@@ -213,8 +219,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
         return null;
       })
       .filter(Boolean);
-    const bestCodeforcesRankVal =
-      cfRanks.length > 0 ? Math.min(...cfRanks) : dashboardStats?.topCodeforcesRank ?? 1240;
+    const bestCodeforcesRankVal = cfRanks.length > 0 ? Math.min(...cfRanks) : null;
 
     // 2. AtCoder Ranking (Best Rank across students)
     const atcoderRanks = effectiveStudents
@@ -230,31 +235,38 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
         return null;
       })
       .filter(Boolean);
-    const bestAtcoderRankVal =
-      atcoderRanks.length > 0 ? Math.min(...atcoderRanks) : dashboardStats?.topAtcoderRank ?? 1850;
+    const bestAtcoderRankVal = atcoderRanks.length > 0 ? Math.min(...atcoderRanks) : null;
 
     // 3. Digri Average Score
     const digriScores = effectiveStudents
       .map((s) => {
         if (!s) return null;
-        if (s.digriScore != null && Number(s.digriScore) > 0) return Number(s.digriScore);
-        if (s.degreScore != null && Number(s.degreScore) > 0) return Number(s.degreScore);
-        if (s.degreAiAssessmentScore != null && Number(s.degreAiAssessmentScore) > 0)
-          return Number(s.degreAiAssessmentScore);
+        const isUnscoredStudent = s.overallScore === null && s.category == null;
+        const scoreMetric = (value) => (
+          value != null && Number.isFinite(Number(value)) &&
+          !(isUnscoredStudent && Number(value) === 0)
+            ? Number(value)
+            : null
+        );
+        const digriScore = scoreMetric(s.digriScore);
+        if (digriScore != null) return digriScore;
+        const degreScore = scoreMetric(s.degreScore);
+        if (degreScore != null) return degreScore;
+        const legacyDigriScore = scoreMetric(s.degreAiAssessmentScore);
+        if (legacyDigriScore != null) return legacyDigriScore;
         if (Array.isArray(s.platformPerformance)) {
           const p = s.platformPerformance.find((item) =>
             item?.platformName?.toLowerCase().includes('digri')
           );
-          if (p?.assessmentScore != null && Number(p.assessmentScore) > 0)
-            return Number(p.assessmentScore);
+          const platformScore = scoreMetric(p?.assessmentScore);
+          if (platformScore != null) return platformScore;
         }
         return null;
       })
       .filter(Boolean);
-    const avgDigriScoreVal =
-      digriScores.length > 0
-        ? Math.round((digriScores.reduce((a, b) => a + b, 0) / digriScores.length) * 10) / 10
-        : dashboardStats?.avgDigriScore ?? dashboardStats?.avgDegreScore ?? 86.4;
+    const avgDigriScoreVal = digriScores.length > 0
+      ? Math.round((digriScores.reduce((a, b) => a + b, 0) / digriScores.length) * 10) / 10
+      : null;
 
     // Weekly Assessment Stats
     const weeklyStudents = effectiveStudents.filter(
@@ -278,7 +290,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
           )
         : 0;
 
-    const deptsCountVal = new Set(effectiveStudents.map((s) => s?.department).filter(Boolean)).size || 10;
+    const deptsCountVal = new Set(effectiveStudents.map((s) => s?.department || s?.dept).filter(Boolean)).size;
 
     return {
       bestCodeforcesRank: bestCodeforcesRankVal,
@@ -290,7 +302,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
       avgWeeklyScore: avgWeeklyScoreVal,
       deptsCount: deptsCountVal
     };
-  }, [effectiveStudents, dashboardStats]);
+  }, [effectiveStudents]);
 
   return (
     <div className="analytics-section-wrapper" style={{ marginBottom: '1.75rem' }}>
@@ -359,6 +371,18 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
         </div>
       ) : (
         <div className="stats-grid">
+          <div className="stat-card">
+            <div className="stat-icon-wrapper">
+              <Users size={24} />
+            </div>
+            <div className="stat-info">
+              <div className="stat-value">
+                <AnimatedValue value={totalStudents} />
+              </div>
+              <div className="stat-label">Students in Cohort</div>
+            </div>
+          </div>
+
           {/* 1. LeetCode Active */}
           <div className="stat-card">
             <div
@@ -369,7 +393,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
             </div>
             <div className="stat-info">
               <div className="stat-value" style={{ color: '#D97706' }}>
-                <AnimatedValue value={leetCodeActiveCount || totalStudents} />
+                <AnimatedValue value={leetCodeActiveCount} />
               </div>
               <div className="stat-label">LeetCode Active</div>
             </div>
@@ -385,7 +409,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
             </div>
             <div className="stat-info">
               <div className="stat-value" style={{ color: '#B45309' }}>
-                <AnimatedValue value={skillRackActiveCount || totalStudents} />
+                <AnimatedValue value={skillRackActiveCount} />
               </div>
               <div className="stat-label">SkillRack Active</div>
             </div>
@@ -401,7 +425,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
             </div>
             <div className="stat-info">
               <div className="stat-value" style={{ color: '#EF4444' }}>
-                #{bestCodeforcesRank.toLocaleString()}
+                <AnimatedValue value={bestCodeforcesRank} prefix="#" />
               </div>
               <div className="stat-label">Codeforces Ranking</div>
             </div>
@@ -417,7 +441,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
             </div>
             <div className="stat-info">
               <div className="stat-value" style={{ color: '#3B82F6' }}>
-                #{bestAtcoderRank.toLocaleString()}
+                <AnimatedValue value={bestAtcoderRank} prefix="#" />
               </div>
               <div className="stat-label">AtCoder Ranking</div>
             </div>
@@ -502,7 +526,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
                   color: 'var(--text-muted, #64748B)'
                 }}
               >
-                Distribution of performance tiers (Starter, Solver, Challenger, Specialist, Elite) per department
+                Distribution of performance tiers and unscored students across the full filtered cohort
               </p>
             </div>
 
@@ -561,7 +585,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
                 </button>
               </div>
 
-              {/* Total Elite Coders Chip */}
+              {/* Category summary chips */}
               <div
                 style={{
                   display: 'flex',
@@ -578,6 +602,23 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
                 title="Total students in the Elite tier across all departments"
               >
                 <span>💎 {categoryTotals.Elite} Elite</span>
+              </div>
+              <div
+                style={{
+                  display: 'flex',
+                  alignItems: 'center',
+                  gap: '0.35rem',
+                  background: 'rgba(100, 116, 139, 0.1)',
+                  border: '1px solid rgba(100, 116, 139, 0.3)',
+                  padding: '3px 9px',
+                  borderRadius: '16px',
+                  fontSize: '0.75rem',
+                  fontWeight: 800,
+                  color: 'var(--text-muted)'
+                }}
+                title="Students without a score in the active platform window"
+              >
+                <span>{categoryTotals.Unscored} Unscored</span>
               </div>
             </div>
           </div>
@@ -639,6 +680,13 @@ export function AnalyticsView({ students = [], data, activeTab = 'college', dash
                   stackId={chartMode === 'stacked' ? 'dept' : undefined}
                   fill={CATEGORY_COLORS.Starter}
                   name="Starter"
+                  radius={chartMode === 'stacked' ? [4, 4, 0, 0] : [4, 4, 0, 0]}
+                />
+                <Bar
+                  dataKey="Unscored"
+                  stackId={chartMode === 'stacked' ? 'dept' : undefined}
+                  fill={CATEGORY_COLORS.Unscored}
+                  name="Unscored"
                   radius={chartMode === 'stacked' ? [4, 4, 0, 0] : [4, 4, 0, 0]}
                 />
               </BarChart>

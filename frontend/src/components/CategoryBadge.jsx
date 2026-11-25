@@ -27,17 +27,23 @@ export function CategoryBadge({ category, score, style = {} }) {
     }
   }
 
-  let normalizedKey = 'Starter';
+  let normalizedKey = 'Unscored';
   if (cat) {
     const lower = String(cat).trim().toLowerCase();
     if (lower === 'elite') normalizedKey = 'Elite';
     else if (lower === 'specialist') normalizedKey = 'Specialist';
     else if (lower === 'challenger') normalizedKey = 'Challenger';
     else if (lower === 'solver') normalizedKey = 'Solver';
-    else normalizedKey = 'Starter';
+    else if (lower === 'starter') normalizedKey = 'Starter';
   }
 
   const config = {
+    Unscored: {
+      bg: '#F1F5F9',
+      color: '#64748B',
+      border: '#CBD5E1',
+      label: 'Unscored'
+    },
     Starter: {
       bg: '#F3F4F6',
       color: '#4B5563',
@@ -70,7 +76,7 @@ export function CategoryBadge({ category, score, style = {} }) {
     }
   };
 
-  const current = config[normalizedKey] || config.Starter;
+  const current = config[normalizedKey];
 
   return (
     <span

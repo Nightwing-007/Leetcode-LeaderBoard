@@ -70,7 +70,7 @@ export function Header({
                 <Upload size={16} />
                 <span>Upload Report</span>
               </button>
-              <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
+              <div className="admin-session-actions">
                 <span
                   style={{
                     fontSize: '0.75rem',

@@ -75,10 +75,10 @@ export async function fetchLeaderboard(viewType = 'college', filters = {}) {
   if (data && Array.isArray(data.content)) {
     const responseArray = [...data.content];
     responseArray.content = data.content;
-    responseArray.totalPages = data.totalPages || 1;
-    responseArray.totalElements = data.totalElements || data.content.length;
+    responseArray.totalPages = data.totalPages ?? 1;
+    responseArray.totalElements = data.totalElements ?? data.content.length;
     responseArray.currentPage = data.currentPage ?? 0;
-    responseArray.pageSize = data.pageSize || size;
+    responseArray.pageSize = data.pageSize ?? size;
     responseArray.isFirst = data.first ?? true;
     responseArray.isLast = data.last ?? true;
     return responseArray;

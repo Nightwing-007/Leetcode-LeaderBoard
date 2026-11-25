@@ -57,12 +57,18 @@ export function LeaderboardTable({
   serverPage,
   serverTotalPages,
   serverTotalElements,
-  onPageChange
+  onPageChange,
+  serverPageSize,
+  onPageSizeChange
 }) {
   const [sortBy, setSortBy] = useState('rank');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(50); // 25 | 50 | 100 | 250 | 'All'
   const [expandedStudentRoll, setExpandedStudentRoll] = useState(null);
+
+  useEffect(() => {
+    if (serverPageSize !== undefined) setPageSize(serverPageSize);
+  }, [serverPageSize]);
 
   const handleToggleExpand = (st) => {
     const roll = st.rollNo || st.registerNumber || st.id;
@@ -652,34 +658,39 @@ export function LeaderboardTable({
                 const computedRank = st._cohortRank ?? st.rank ?? (pageSize === 'All' ? index + 1 : (activePage - 1) * Number(pageSize) + index + 1);
                 const rankNum = Number(computedRank);
 
+                const compScore = st.overallScore !== undefined
+                  ? st.overallScore
+                  : (st.compositeScore ?? calculateCompositeScore(st));
+                const isUnscoredStudent = compScore == null && st.category == null;
+                const displayMetric = (value) => (
+                  value != null && !(isUnscoredStudent && Number(value) === 0) ? value : null
+                );
                 const lcId = st.leetcode?.leetcodeId || st.leetcodeId || '';
-                const lcGlobalRank = st.leetcode?.globalRank ?? st.lcGlobalRank ?? 999999;
-                const lcRating = st.leetcode?.contestRating ?? st.lcContestRating ?? 1500;
-                const lcContests = st.leetcode?.contestAttended ?? st.lcContestsAttended ?? 0;
-                const lcSolved = st.leetcode?.solvedTotal ?? st.lcSolvedTotal ?? 0;
-                const lcEasy = st.leetcode?.solvedEasy ?? st.lcSolvedEasy ?? 0;
-                const lcMed = st.leetcode?.solvedMedium ?? st.lcSolvedMedium ?? 0;
-                const lcHard = st.leetcode?.solvedHard ?? st.lcSolvedHard ?? 0;
+                const lcGlobalRank = displayMetric(st.leetcode?.globalRank ?? st.lcGlobalRank ?? null);
+                const lcRating = displayMetric(st.leetcode?.contestRating ?? st.lcContestRating ?? null);
+                const lcContests = displayMetric(st.leetcode?.contestAttended ?? st.lcContestsAttended ?? null);
+                const lcSolved = displayMetric(st.leetcode?.solvedTotal ?? st.lcSolvedTotal ?? null);
+                const lcEasy = displayMetric(st.leetcode?.solvedEasy ?? st.lcSolvedEasy ?? null);
+                const lcMed = displayMetric(st.leetcode?.solvedMedium ?? st.lcSolvedMedium ?? null);
+                const lcHard = displayMetric(st.leetcode?.solvedHard ?? st.lcSolvedHard ?? null);
 
-                const pgpPoints = st.pgp?.points ?? st.pgpPoints ?? 0;
-                const pgpSolved = st.pgp?.programsSolved ?? st.pgpProgramsSolved ?? 0;
-                const pgpTests = st.pgp?.codeTests ?? st.pgpCodeTests ?? 0;
-                const pgpDc = st.pgp?.dc ?? st.pgpDc ?? 0;
-                const pgpDt = st.pgp?.dt ?? st.pgpDt ?? 0;
-                const pgpRank = st.pgp?.skillrackRank ?? st.pgpSkillrackRank ?? 0;
+                const pgpPoints = displayMetric(st.pgp?.points ?? st.pgpPoints ?? null);
+                const pgpSolved = displayMetric(st.pgp?.programsSolved ?? st.pgpProgramsSolved ?? null);
+                const pgpTests = displayMetric(st.pgp?.codeTests ?? st.pgpCodeTests ?? null);
+                const pgpDc = displayMetric(st.pgp?.dc ?? st.pgpDc ?? null);
+                const pgpDt = displayMetric(st.pgp?.dt ?? st.pgpDt ?? null);
+                const pgpRank = displayMetric(st.pgp?.skillrackRank ?? st.pgpSkillrackRank ?? null);
 
-                const weeklyScore = st.weeklyAssessment?.score ?? st.weeklyScore ?? 0;
-                const weeklyRank = st.weeklyAssessment?.rank ?? st.weeklyRank ?? 0;
-                const weeklyCode = st.weeklyAssessment?.codeScore ?? st.weeklyCodeScore ?? 0;
-                const weeklyMcq = st.weeklyAssessment?.mcqScore ?? st.weeklyMcqScore ?? 0;
-
-                const compScore = st.overallScore != null ? Number(st.overallScore) : (st.compositeScore ?? calculateCompositeScore(st));
+                const weeklyScore = displayMetric(st.weeklyAssessment?.score ?? st.weeklyScore ?? null);
+                const weeklyRank = displayMetric(st.weeklyAssessment?.rank ?? st.weeklyRank ?? null);
+                const weeklyCode = displayMetric(st.weeklyAssessment?.codeScore ?? st.weeklyCodeScore ?? null);
+                const weeklyMcq = displayMetric(st.weeklyAssessment?.mcqScore ?? st.weeklyMcqScore ?? null);
 
                 // Class Topper specific metrics
-                const classSize = st.classSize ?? 60;
+                const classSize = st.classSize ?? null;
                 const percentileVal = st.percentile != null
                   ? Number(st.percentile).toFixed(1)
-                  : (rankNum && classSize ? Math.max(0, Math.min(100, Math.round(((classSize - rankNum) / classSize) * 100))).toFixed(1) : '95.0');
+                  : (rankNum && classSize ? Math.max(0, Math.min(100, Math.round(((classSize - rankNum) / classSize) * 100))).toFixed(1) : null);
 
                 const rollId = st.rollNo || st.registerNumber || st.id;
                 const isExpanded = expandedStudentRoll === rollId;
@@ -763,14 +774,14 @@ export function LeaderboardTable({
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                               <span className="stat-highlight" style={{ color: '#D99B00', fontSize: '1rem', fontWeight: 900 }}>
-                                ⭐ {Math.round(compScore).toLocaleString()}
+                                {compScore != null ? `⭐ ${Math.round(Number(compScore)).toLocaleString()}` : '—'}
                               </span>
                               <CategoryBadge category={st.category} score={compScore} />
                             </div>
                           </td>
                           <td style={{ textAlign: 'center' }}>
                             <span style={{ fontWeight: 700, color: 'var(--text-main)', background: 'var(--bg-primary)', padding: '3px 8px', borderRadius: '6px', fontSize: '0.85rem' }}>
-                              {classSize}
+                              {classSize ?? '—'}
                             </span>
                           </td>
                           <td style={{ textAlign: 'center' }}>
@@ -782,12 +793,12 @@ export function LeaderboardTable({
                               borderRadius: '12px',
                               fontSize: '0.85rem'
                             }}>
-                              {percentileVal}%
+                              {percentileVal != null ? `${percentileVal}%` : '—'}
                             </span>
                           </td>
                           <td>
                             <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                              {lcSolved > 0 ? `${lcSolved} LC` : ''} {pgpPoints > 0 ? `• ${pgpPoints.toLocaleString()} PGP` : ''}
+                              {lcSolved != null ? `${lcSolved} LC` : '—'} {pgpPoints != null ? `• ${Number(pgpPoints).toLocaleString()} PGP` : ''}
                             </span>
                           </td>
                         </>
@@ -799,17 +810,19 @@ export function LeaderboardTable({
                           <td>
                             <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
                               <span className="stat-highlight" style={{ color: '#D99B00', fontSize: '1.05rem', fontWeight: 900 }}>
-                                ⭐ {Math.round(compScore).toLocaleString()}
+                                {compScore != null ? `⭐ ${Math.round(Number(compScore)).toLocaleString()}` : '—'}
                               </span>
                               <CategoryBadge category={st.category} score={compScore} />
                             </div>
                           </td>
                           <td>
-                            {lcGlobalRank > 0 && lcGlobalRank < 900000 ? `#${lcGlobalRank.toLocaleString()}` : (lcRating > 1500 ? `Rating ${Math.round(lcRating)}` : '—')}
+                            {lcGlobalRank > 0 && lcGlobalRank < 900000
+                              ? `#${Number(lcGlobalRank).toLocaleString()}`
+                              : (lcRating != null ? `Rating ${Math.round(Number(lcRating))}` : '—')}
                           </td>
                           <td>
                             <span className="skillrack-score" style={{ fontWeight: 700 }}>
-                              {pgpPoints > 0 ? `${pgpPoints.toLocaleString()} pts` : '—'}
+                              {pgpPoints != null ? `${Number(pgpPoints).toLocaleString()} pts` : '—'}
                             </span>
                           </td>
                         </>
@@ -820,17 +833,17 @@ export function LeaderboardTable({
                         <>
                           <td>
                             <span className="stat-highlight" style={{ color: weeklyScore >= 100 ? '#D99B00' : 'var(--sece-navy-700)', fontSize: '1rem', fontWeight: 900 }}>
-                              {weeklyScore} pts
+                              {weeklyScore != null ? `${weeklyScore} pts` : 'N/A'}
                             </span>
                           </td>
                           <td>
                             <span style={{ fontWeight: 800, color: '#10B981', background: 'rgba(16,185,129,0.1)', padding: '0.2rem 0.5rem', borderRadius: '6px', fontSize: '0.85rem' }}>
-                              {weeklyCode} / 4 Solved
+                              {weeklyCode != null ? `${weeklyCode} / 4 Solved` : 'N/A'}
                             </span>
                           </td>
                           <td>
                             <span style={{ fontWeight: 700, color: '#2563EB', fontSize: '0.85rem' }}>
-                              {weeklyMcq} / 100
+                              {weeklyMcq != null ? `${weeklyMcq} / 100` : 'N/A'}
                             </span>
                           </td>
                           <td>
@@ -840,7 +853,7 @@ export function LeaderboardTable({
                           </td>
                           <td>
                             <span className="skillrack-score" style={{ fontSize: '0.85rem', fontWeight: 700 }}>
-                              {pgpPoints > 0 ? `${pgpPoints.toLocaleString()} pts` : '—'}
+                              {pgpPoints != null ? `${Number(pgpPoints).toLocaleString()} pts` : '—'}
                             </span>
                           </td>
                         </>
@@ -856,15 +869,15 @@ export function LeaderboardTable({
                           </td>
                           <td>
                             <span style={{ fontWeight: 800, color: 'var(--sece-navy-700)' }}>
-                              {Math.round(Number(lcRating))}
+                              {lcRating != null ? Math.round(Number(lcRating)) : 'N/A'}
                             </span>
                           </td>
-                          <td>{lcContests}</td>
+                          <td>{lcContests ?? 'N/A'}</td>
                           <td>
                             <div style={{ fontSize: '0.8rem', display: 'flex', gap: '6px' }}>
-                              <span style={{ color: '#10B981' }}>{lcEasy}E</span>
-                              <span style={{ color: '#F59E0B' }}>{lcMed}M</span>
-                              <span style={{ color: '#EF4444' }}>{lcHard}H</span>
+                              <span style={{ color: '#10B981' }}>{lcEasy ?? '—'}E</span>
+                              <span style={{ color: '#F59E0B' }}>{lcMed ?? '—'}M</span>
+                              <span style={{ color: '#EF4444' }}>{lcHard ?? '—'}H</span>
                             </div>
                           </td>
                         </>
@@ -875,15 +888,15 @@ export function LeaderboardTable({
                         <>
                           <td>
                             <span className="stat-highlight skillrack-score" style={{ color: '#D99B00', fontSize: '1rem' }}>
-                              {pgpPoints.toLocaleString()}
+                              {pgpPoints != null ? Number(pgpPoints).toLocaleString() : 'N/A'}
                             </span>
                           </td>
                           <td>
-                            <span style={{ fontWeight: 700 }}>{pgpSolved}</span>
+                            <span style={{ fontWeight: 700 }}>{pgpSolved ?? 'N/A'}</span>
                           </td>
-                          <td>{pgpTests}</td>
+                          <td>{pgpTests ?? 'N/A'}</td>
                           <td>
-                            <span style={{ fontSize: '0.85rem' }}>{pgpDc} / {pgpDt}</span>
+                            <span style={{ fontSize: '0.85rem' }}>{pgpDc ?? '—'} / {pgpDt ?? '—'}</span>
                           </td>
                           <td>
                             <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
@@ -925,28 +938,28 @@ export function LeaderboardTable({
           {/* Info & Page Size */}
           <div className="pagination-info-group">
             <span style={{ whiteSpace: 'nowrap' }}>
-              Showing <strong style={{ color: 'var(--text-main)' }}>{startIndex}</strong> to <strong style={{ color: 'var(--text-main)' }}>{endIndex}</strong> of <strong style={{ color: 'var(--text-main)' }}>{totalCount.toLocaleString()}</strong> students
+              Showing <strong style={{ color: 'var(--text-main)' }}>{startIndex.toLocaleString()}</strong> to <strong style={{ color: 'var(--text-main)' }}>{endIndex.toLocaleString()}</strong> of <strong style={{ color: 'var(--text-main)' }}>{totalCount.toLocaleString()}</strong> students
             </span>
 
-            {!isServerPaged && (
-              <div style={{ display: 'flex', alignItems: 'center', gap: '8px', whiteSpace: 'nowrap' }}>
-                <span>Per page:</span>
-                <select
-                  value={pageSize}
-                  onChange={(e) => {
-                    setPageSize(e.target.value === 'All' ? 'All' : Number(e.target.value));
-                    setCurrentPage(1);
-                  }}
-                  className="select-dropdown pagination-select"
-                >
-                  <option value={25}>25</option>
-                  <option value={50}>50</option>
-                  <option value={100}>100</option>
-                  <option value={250}>250</option>
-                  <option value="All">All</option>
-                </select>
-              </div>
-            )}
+            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', whiteSpace: 'nowrap' }}>
+              <span>Per page:</span>
+              <select
+                value={pageSize}
+                onChange={(e) => {
+                  const newPageSize = e.target.value === 'All' ? 'All' : Number(e.target.value);
+                  setPageSize(newPageSize);
+                  setCurrentPage(1);
+                  if (isServerPaged) onPageSizeChange?.(newPageSize);
+                }}
+                className="select-dropdown pagination-select"
+              >
+                <option value={25}>25</option>
+                <option value={50}>50</option>
+                <option value={100}>100</option>
+                <option value={250}>250</option>
+                <option value="All">All</option>
+              </select>
+            </div>
           </div>
 
           {/* Navigation Buttons */}

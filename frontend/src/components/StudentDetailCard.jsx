@@ -47,12 +47,20 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
   const yearRank = rankings.yearRank ?? current.yearRank;
   const deptRank = rankings.departmentRank ?? current.departmentRank;
   const classRank = rankings.classRank ?? current.classRank;
-  const classSize = rankings.classSize ?? current.classSize ?? 60;
+  const classSize = rankings.classSize ?? current.classSize ?? null;
   const rawPercentile = rankings.percentile ?? current.percentile;
   const percentile = rawPercentile != null
     ? Number(rawPercentile).toFixed(1)
     : (classRank && classSize ? Math.max(0, Math.min(100, Math.round(((classSize - classRank) / classSize) * 100))).toFixed(1) : null);
-  const overallScore = rankings.overallScore ?? current.overallScore ?? (current.compositeScore ?? calculateCompositeScore(current));
+  const hasRankedScore = Object.prototype.hasOwnProperty.call(rankings, 'overallScore')
+    || Object.prototype.hasOwnProperty.call(current, 'overallScore');
+  const overallScore = hasRankedScore
+    ? (Object.prototype.hasOwnProperty.call(rankings, 'overallScore') ? rankings.overallScore : current.overallScore)
+    : (current.compositeScore ?? calculateCompositeScore(current));
+  const isUnscoredStudent = overallScore == null && current.category == null;
+  const displayMetric = (value) => (
+    value != null && !(isUnscoredStudent && Number(value) === 0) ? value : null
+  );
 
   // 2. Multi-Platform Performance Isolation list
   let platformList = Array.isArray(current.platformPerformance) && current.platformPerformance.length > 0
@@ -68,27 +76,32 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
       platformList.push({
         platformName: 'LeetCode',
         platformUsername: lc.leetcodeId || current.leetcodeId || 'N/A',
-        problemsSolved: lc.solvedTotal ?? current.lcSolvedTotal ?? 0,
-        rating: lc.contestRating ?? current.lcContestRating ?? 1500,
-        contestRating: lc.contestRating ?? current.lcContestRating ?? 1500,
-        globalRank: lc.globalRank ?? current.lcGlobalRank ?? 0,
-        easy: lc.solvedEasy ?? current.lcSolvedEasy ?? 0,
-        medium: lc.solvedMedium ?? current.lcSolvedMedium ?? 0,
-        hard: lc.solvedHard ?? current.lcSolvedHard ?? 0,
-        contestsAttended: lc.contestAttended ?? current.lcContestsAttended ?? 0
+        problemsSolved: lc.solvedTotal ?? current.lcSolvedTotal ?? null,
+        rating: lc.contestRating ?? current.lcContestRating ?? null,
+        contestRating: lc.contestRating ?? current.lcContestRating ?? null,
+        globalRank: lc.globalRank ?? current.lcGlobalRank ?? null,
+        easy: lc.solvedEasy ?? current.lcSolvedEasy ?? null,
+        medium: lc.solvedMedium ?? current.lcSolvedMedium ?? null,
+        hard: lc.solvedHard ?? current.lcSolvedHard ?? null,
+        contestsAttended: lc.contestAttended ?? current.lcContestsAttended ?? null
       });
     }
 
-    if ((pgp.points ?? current.pgpPoints ?? 0) > 0 || (pgp.programsSolved ?? current.pgpProgramsSolved ?? 0) > 0) {
+    if (
+      pgp.skillrackUsername ||
+      current.skillrackUsername ||
+      (pgp.points ?? current.pgpPoints ?? 0) > 0 ||
+      (pgp.programsSolved ?? current.pgpProgramsSolved ?? 0) > 0
+    ) {
       platformList.push({
         platformName: 'SkillRack',
         platformUsername: pgp.skillrackUsername || current.rollNo,
-        problemsSolved: pgp.programsSolved ?? current.pgpProgramsSolved ?? 0,
-        assessmentScore: pgp.points ?? current.pgpPoints ?? 0,
-        globalRank: pgp.skillrackRank ?? current.pgpSkillrackRank ?? 0,
-        dc: pgp.dc ?? current.pgpDc ?? 0,
-        dt: pgp.dt ?? current.pgpDt ?? 0,
-        codeTests: pgp.codeTests ?? current.pgpCodeTests ?? 0
+        problemsSolved: pgp.programsSolved ?? current.pgpProgramsSolved ?? null,
+        assessmentScore: pgp.points ?? current.pgpPoints ?? null,
+        globalRank: pgp.skillrackRank ?? current.pgpSkillrackRank ?? null,
+        dc: pgp.dc ?? current.pgpDc ?? null,
+        dt: pgp.dt ?? current.pgpDt ?? null,
+        codeTests: pgp.codeTests ?? current.pgpCodeTests ?? null
       });
     }
   }
@@ -190,7 +203,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.6rem', flexWrap: 'wrap' }}>
               <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>Composite Score:</span>
               <span style={{ background: 'var(--sece-navy-900)', color: '#FFC72C', fontWeight: 900, padding: '2px 9px', borderRadius: '8px', fontSize: '0.85rem' }}>
-                ⭐ {Math.round(Number(overallScore)).toLocaleString()} pts
+                {overallScore != null ? `⭐ ${Math.round(Number(overallScore)).toLocaleString()} pts` : '—'}
               </span>
             </div>
           </div>
@@ -232,7 +245,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
             {/* Class Size */}
             <div style={{ background: 'var(--bg-card)', padding: '0.65rem 0.4rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
               <div style={{ fontSize: '1.15rem', fontWeight: 900, color: 'var(--text-main)' }}>
-                {classSize || '60'}
+                {classSize ?? '—'}
               </div>
               <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 700, marginTop: '2px' }}>Class Size</div>
             </div>
@@ -280,10 +293,10 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
               {platformList.map((platform, idx) => {
                 const pName = platform.platformName || 'Platform';
                 const pUser = platform.platformUsername || platform.username || 'N/A';
-                const pSolved = platform.problemsSolved ?? 0;
-                const pRating = platform.contestRating ?? platform.rating ?? null;
-                const pScore = platform.assessmentScore ?? null;
-                const pRank = platform.globalRank ?? null;
+                const pSolved = displayMetric(platform.problemsSolved ?? null);
+                const pRating = displayMetric(platform.contestRating ?? platform.rating ?? null);
+                const pScore = displayMetric(platform.assessmentScore ?? null);
+                const pRank = displayMetric(platform.globalRank ?? null);
 
                 return (
                   <div key={idx} style={{ background: 'var(--bg-primary)', border: '1px solid var(--border-color)', borderRadius: '10px', padding: '0.85rem' }}>
@@ -316,52 +329,54 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
                     {/* Platform Grid */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(85px, 1fr))', gap: '0.4rem', textAlign: 'center' }}>
                       <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
-                        <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#10B981' }}>{pSolved}</div>
+                        <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#10B981' }}>{pSolved ?? 'N/A'}</div>
                         <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>Problems Solved</div>
                       </div>
 
-                      {pRating != null && Number(pRating) > 0 && (
+                      {(pRating != null || 'contestRating' in platform || 'rating' in platform) && (
                         <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
                           <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--sece-navy-700)' }}>
-                            🔥 {Math.round(Number(pRating))}
+                            {pRating != null ? `🔥 ${Math.round(Number(pRating))}` : 'N/A'}
                           </div>
                           <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>Contest Rating</div>
                         </div>
                       )}
 
-                      {pScore != null && Number(pScore) > 0 && (
+                      {(pScore != null || 'assessmentScore' in platform) && (
                         <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
                           <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#D97706' }}>
-                            {Number(pScore).toLocaleString()}
+                            {pScore != null ? Number(pScore).toLocaleString() : 'N/A'}
                           </div>
                           <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>Score</div>
                         </div>
                       )}
 
-                      {pRank != null && Number(pRank) > 0 && Number(pRank) < 900000 && (
+                      {(pRank != null || 'globalRank' in platform) && (
                         <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
                           <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--sece-gold-600)' }}>
-                            #{Number(pRank).toLocaleString()}
+                            {pRank != null && Number(pRank) > 0 && Number(pRank) < 900000
+                              ? `#${Number(pRank).toLocaleString()}`
+                              : 'N/A'}
                           </div>
                           <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>Global Rank</div>
                         </div>
                       )}
 
-                      {platform.easy !== undefined && (
+                      {['easy', 'medium', 'hard'].some((key) => key in platform) && (
                         <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
                           <div style={{ fontWeight: 800, fontSize: '0.8rem', display: 'flex', justifyContent: 'center', gap: '3px' }}>
-                            <span style={{ color: '#10B981' }}>{platform.easy}E</span>
-                            <span style={{ color: '#F59E0B' }}>{platform.medium}M</span>
-                            <span style={{ color: '#EF4444' }}>{platform.hard}H</span>
+                            <span style={{ color: '#10B981' }}>{displayMetric(platform.easy) ?? '—'}E</span>
+                            <span style={{ color: '#F59E0B' }}>{displayMetric(platform.medium) ?? '—'}M</span>
+                            <span style={{ color: '#EF4444' }}>{displayMetric(platform.hard) ?? '—'}H</span>
                           </div>
                           <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>Difficulty Spread</div>
                         </div>
                       )}
 
-                      {platform.dc !== undefined && (
+                      {('dc' in platform || 'dt' in platform) && (
                         <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
                           <div style={{ fontWeight: 800, fontSize: '0.85rem', color: 'var(--text-main)' }}>
-                            {platform.dc} / {platform.dt}
+                            {displayMetric(platform.dc) ?? '—'} / {displayMetric(platform.dt) ?? '—'}
                           </div>
                           <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>DC / DT</div>
                         </div>

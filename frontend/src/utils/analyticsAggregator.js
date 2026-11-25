@@ -3,11 +3,11 @@
  */
 
 /**
- * Returns the standardized category tier ('Starter' | 'Solver' | 'Challenger' | 'Specialist' | 'Elite')
+ * Returns the standardized category tier, or 'Unscored' when no score exists.
  * for a student based on their explicit category string or score calculation.
  */
 export function getCategoryFromScoreOrTier(student) {
-  if (!student) return 'Starter';
+  if (!student) return 'Unscored';
 
   if (student.category) {
     const norm = String(student.category).trim().toLowerCase();
@@ -16,10 +16,16 @@ export function getCategoryFromScoreOrTier(student) {
     if (norm.includes('challenger')) return 'Challenger';
     if (norm.includes('solver')) return 'Solver';
     if (norm.includes('starter')) return 'Starter';
+    if (norm.includes('unscored')) return 'Unscored';
   }
 
-  const rawScore = student.overallScore != null ? student.overallScore : student.compositeScore;
-  const score = isNaN(Number(rawScore)) ? 0 : Number(rawScore);
+  const rawScore = student.overallScore !== undefined
+    ? student.overallScore
+    : student.compositeScore;
+  if (rawScore === null || rawScore === undefined || !Number.isFinite(Number(rawScore))) {
+    return 'Unscored';
+  }
+  const score = Number(rawScore);
 
   // If score is on 0-5000 scale vs 0-100 scale:
   if (score >= 500) {
@@ -65,6 +71,7 @@ export function aggregateDepartmentCategories(students = []) {
         Challenger: 0,
         Solver: 0,
         Starter: 0,
+        Unscored: 0,
         total: 0
       };
     }
@@ -72,8 +79,6 @@ export function aggregateDepartmentCategories(students = []) {
     const tier = getCategoryFromScoreOrTier(student);
     if (deptsMap[dept][tier] !== undefined) {
       deptsMap[dept][tier] += 1;
-    } else {
-      deptsMap[dept].Starter += 1;
     }
     deptsMap[dept].total += 1;
   }
@@ -86,5 +91,6 @@ export const CATEGORY_COLORS = {
   Specialist: '#8B5CF6', // Purple
   Challenger: '#10B981', // Green
   Solver: '#3B82F6',     // Blue
-  Starter: '#94A3B8'     // Slate Gray
+  Starter: '#94A3B8',    // Slate Gray
+  Unscored: '#64748B'
 };

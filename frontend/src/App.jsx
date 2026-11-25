@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, Link } from 'react-router-dom';
 import { Header } from './components/Header';
 import { AnalyticsView } from './components/AnalyticsView';
@@ -55,6 +55,8 @@ function Dashboard({
   const [serverPage, setServerPage] = useState(0);
   const [serverTotalPages, setServerTotalPages] = useState(1);
   const [serverTotalElements, setServerTotalElements] = useState(0);
+  const [pageSize, setPageSize] = useState(50);
+  const loadRequestId = useRef(0);
 
   // Modals state
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -73,6 +75,7 @@ function Dashboard({
 
   // Load students data from Backend or IndexedDB fallback
   const loadData = useCallback(async (page = 0, tab = activeTab, queryParam = debouncedSearchQuery) => {
+    const requestId = ++loadRequestId.current;
     try {
       const data = await fetchLeaderboard(tab, {
         dept: selectedDept,
@@ -82,8 +85,10 @@ function Dashboard({
         gender: selectedGender,
         query: queryParam,
         page: page,
-        size: 50
+        size: pageSize === 'All' ? 10000 : pageSize
       });
+
+      if (requestId !== loadRequestId.current) return;
 
       if (data && (Array.isArray(data) || Array.isArray(data.content))) {
         const studentList = Array.isArray(data.content) ? data.content : data;
@@ -94,7 +99,9 @@ function Dashboard({
         setBackendAvailable(true);
 
         fetchDashboardStatistics()
-          .then((stats) => setDashboardStats(stats))
+          .then((stats) => {
+            if (requestId === loadRequestId.current) setDashboardStats(stats);
+          })
           .catch(() => {});
 
         // Fetch unpaginated dataset for entire college analytics & charts
@@ -109,18 +116,20 @@ function Dashboard({
           size: null
         })
           .then((allData) => {
+            if (requestId !== loadRequestId.current) return;
             const fullList = Array.isArray(allData?.content) ? allData.content : (Array.isArray(allData) ? allData : []);
-            if (fullList.length > 0) {
-              setAllCollegeStudents(fullList);
-            }
+            setAllCollegeStudents(fullList);
           })
           .catch(() => {});
 
         return;
       }
     } catch (err) {
+      if (requestId !== loadRequestId.current) return;
       setBackendAvailable(false);
     }
+
+    if (requestId !== loadRequestId.current) return;
 
     try {
       const recordsFromDb = await dbGetAllStudents();
@@ -137,7 +146,7 @@ function Dashboard({
       setStudents(INITIAL_STUDENTS_DATA);
       setAllCollegeStudents(INITIAL_STUDENTS_DATA);
     }
-  }, [activeTab, selectedDept, selectedBatch, selectedAcademicYear, selectedSection, selectedGender, debouncedSearchQuery]);
+  }, [activeTab, selectedDept, selectedBatch, selectedAcademicYear, selectedSection, selectedGender, debouncedSearchQuery, pageSize]);
 
   useEffect(() => {
     loadData(0, activeTab);
@@ -148,13 +157,19 @@ function Dashboard({
     loadData(newPage, activeTab);
   };
 
+  const handlePageSizeChange = (newPageSize) => {
+    setPageSize(newPageSize);
+    setServerPage(0);
+  };
+
   // Unpaginated full dataset across the college
   const fullStudentsList = useMemo(() => {
     if (allCollegeStudents && allCollegeStudents.length > 0) {
       return allCollegeStudents;
     }
+    if (backendAvailable) return allCollegeStudents;
     return students;
-  }, [allCollegeStudents, students]);
+  }, [allCollegeStudents, students, backendAvailable]);
 
   // Cohort dataset filtered ONLY by cohort attributes (Dept, Batch, Year, Section, Gender)
   // Strictly independent of table search text and table pagination
@@ -304,7 +319,6 @@ function Dashboard({
           data={cohortStudents}
           students={cohortStudents}
           activeTab={activeTab}
-          dashboardStats={dashboardStats}
         />
 
         {/* 3D Glassmorphism Podium for Top 3 */}
@@ -344,6 +358,8 @@ function Dashboard({
           serverTotalPages={backendAvailable ? serverTotalPages : undefined}
           serverTotalElements={backendAvailable ? serverTotalElements : undefined}
           onPageChange={backendAvailable ? handlePageChange : undefined}
+          serverPageSize={pageSize}
+          onPageSizeChange={handlePageSizeChange}
         />
 
         {/* Departmental Comparison */}
