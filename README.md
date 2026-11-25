@@ -22,15 +22,16 @@ Leetcode-LeaderBoard/
 │   │   ├── config/               # CORS, WebMvc, Admin PIN security
 │   │   ├── controller/           # REST endpoints (/api/v1/leaderboard, etc.)
 │   │   ├── dto/                  # DTOs & response schemas
-│   │   ├── entity/               # Student, LeetCodeProfile, PgpScore, Snapshot
+│   │   ├── entity/               # Student, platform accounts/performance, assessments, ranking views
 │   │   ├── repository/           # Spring Data JPA repositories
-│   │   └── service/              # Excel import (Apache POI), Leaderboard, Sync
+│   │   └── service/              # Excel import/seeding, leaderboard, sync
 │   ├── src/main/resources/
-│   │   ├── application.yml       # Database and app settings
+│   │   ├── application.properties # Database and app settings
 │   │   └── schema.sql            # PostgreSQL DDL table definitions
 │   └── pom.xml
 │
-└── Batch (2024-2028) PGP Report.xlsx # Real sample dataset (1,260 rows)
+├── Platform scores/              # Dated LeetCode and PGP/SkillRack report snapshots
+└── *.xlsx                        # Source Excel reports
 ```
 
 ---
@@ -49,12 +50,24 @@ CREATE DATABASE sece_leaderboard;
 ```bash
 cd backend
 ```
-2. Configure credentials in `application.yml` or pass via environment variables (`DB_USER`, `DB_PASSWORD`, `DB_NAME`).
+2. Configure credentials in `backend/src/main/resources/application.properties` or pass via environment variables (`DB_USER`, `DB_PASSWORD`, `DB_NAME`).
 3. Run with Maven or your IDE (IntelliJ / WebStorm with JDK 17/21/25):
 ```bash
 mvn spring-boot:run
 ```
 The REST API will start at `http://localhost:8080`.
+
+### Optional: Seed an Empty Database from the Root Workbooks
+
+The opt-in seeder currently imports the root-level PGP, candidate assessment, and LeetCode workbooks through the existing Excel importer. It validates that all three files are readable, runs the imports transactionally, and refuses to run if student, account, performance, or assessment data already exists. It is disabled by default. From `backend/`, run it against the intended PostgreSQL database:
+
+```powershell
+$env:SEED_ENABLED = "true"
+$env:SPRING_MAIN_WEB_APPLICATION_TYPE = "none"
+.\mvnw.cmd spring-boot:run
+```
+
+By default, the workbook directory is the repository root (`..` from `backend/`). Override it with `SEED_SOURCE_DIRECTORY` if the workbooks are elsewhere. The platform catalog is initialized by `schema.sql`; leaderboard views are derived and are not seeded directly. **This seeder has not yet been updated to load the dated `Platform scores/` folders or preserve weekly history, and it has not been run against a database.**
 
 ### 3. Run the React Frontend
 1. Open terminal in `frontend/`:
@@ -77,3 +90,55 @@ The web application will open at `http://localhost:3000` (or `http://localhost:5
 - **Smart TV Kiosk Broadcast Mode**: Auto-rotating slideshow display designed for laboratory monitors.
 - **Excel Ingestion (Apache POI)**: Uploads `Batch (2024-2028) PGP Report.xlsx` and synchronizes all records in PostgreSQL.
 - **Admin PIN Protection**: Passkey (`sece2026`) for report uploads and student record modifications.
+
+---
+
+## Database Design and Implementation Status
+
+### Active backend schema
+
+The backend runs `backend/src/main/resources/schema.sql`, which defines five main tables:
+
+| Table | Purpose |
+|---|---|
+| `students` | Student identity and current department, batch, year, section, and gender |
+| `coding_platforms` | Platform catalog, active state, and CT weight |
+| `platform_accounts` | A student's username on a platform |
+| `platform_performance` | The current performance metrics for a student/platform pair |
+| `assessments` | Individual assessment results |
+
+The SQL ranking views (`v_student_overall_scores` and the `v_rank_*` views) derive composite scores and leaderboards from those tables; they are not seed targets. The current schema stores one current performance row per student/platform and does **not** store the five-week window or an archive.
+
+`college_dashboard_schema_v2.sql` is a separate, more detailed weekly-cycle design. It is not loaded by the application and uses a different model. The planned implementation will extend the active backend schema rather than silently switching the application to that alternative.
+
+### Completed
+
+- Added an opt-in seeder (`SEED_ENABLED=true`) and an `InputStream` path in the Excel importer so seed imports can reuse the existing parsing logic.
+- Added an empty-dataset guard, workbook prevalidation, transactional import flow, and focused seeder tests.
+- Added a test-only H2 configuration so backend tests do not require a local PostgreSQL instance.
+- Built the frontend and ran the backend test suite successfully.
+- Inspected the uploaded `Platform scores/` folder. Its four dated snapshots are 09, 16, 24, and 30 October 2026. They span 21 days, with intervals of 7, 8, and 6 days; the user confirmed these dates should be treated as sequential week IDs.
+- The `Platform scores/` workbooks are excluded from Git because they contain student-identifiable records; keep them local for seeding.
+- Confirmed those folders contain LeetCode and PGP/SkillRack reports, but no Codeforces, AtCoder, or Digri assessment reports. Digri is intentionally missing for these weeks; missing metrics should be excluded and the remaining available weights renormalized.
+- Confirmed the planned weights: LeetCode 30%, Codeforces 20%, SkillRack 10%, AtCoder 20%, and Digri 20%. LeetCode is the largest individual weight.
+
+### Not yet implemented
+
+- The current seeder still reads the three root-level workbooks; it does not consume `Platform scores/` or assign the four confirmed week IDs.
+- There are no week-keyed performance tables, same-week replacement behavior, rolling five-week window, or same-database archive.
+- CT scoring still uses the current SQL-view calculation. The per-platform fixed rank-band scoring and Digri's average over the latest five weekly assessments are not implemented.
+- The database and importer still use the platform name `Degre.AI` in places; the agreed name is `Digri`.
+- Codeforces and AtCoder rank data is not present in the supplied workbooks, so their platform-specific rank bands cannot yet be calibrated from these files.
+- The seed command has not been run against any PostgreSQL database. The four dated snapshots have not been loaded into the database.
+
+The previously discussed LeetCode and SkillRack rank cutoffs are **provisional** and have not been recalculated using the new four-week folder data or added to the application. They should be finalized as platform-specific bands before enabling CT scoring with them.
+
+### Planned work to complete the rolling CT design
+
+1. Recalculate and approve fixed rank bands per platform from available rank reports; leave Codeforces/AtCoder bands pending until their rank data is available. Digri assessment marks will be scored directly.
+2. Extend the active schema with explicit week IDs, week-level performance records, and an archive table in the same PostgreSQL database. Preserve existing application tables and API compatibility.
+3. Update workbook ingestion to select the intended report sheets and associate each import with its confirmed week ID. Re-uploading the same week should replace that week's records without shifting the window.
+4. Implement the five-week window: retain the latest five weeks in the active set and move the oldest week to the archive when a sixth week is added. Do not treat missing Digri records in the supplied four weeks as zero.
+5. Update the CT view/calculation to apply the confirmed weights, platform-specific rank bands, the average of available Digri scores from the latest five weeks, missing-metric renormalization, and the existing CT category labels.
+6. Update the seeder to load the four dated folders as historical snapshots, add validation for incomplete/malformed weekly data, and test replacement, window rollover, archive, missing metrics, and rollback behavior.
+7. Once the schema, importer, and tests are ready, run the seeder only against the intended database after confirming that its data is safe to initialize.

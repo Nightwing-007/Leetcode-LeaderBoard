@@ -14,6 +14,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
+import java.io.IOException;
 import java.io.InputStream;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
@@ -51,6 +52,20 @@ public class ExcelImportService {
             throw new IllegalArgumentException("Uploaded Excel file is empty");
         }
 
+        try {
+            return importExcelFile(file.getInputStream());
+        } catch (IOException e) {
+            log.error("Failed to read uploaded Excel file", e);
+            throw new RuntimeException("Error processing Excel file: " + e.getMessage(), e);
+        }
+    }
+
+    @Transactional
+    public UploadResponseDto importExcelFile(InputStream inputStream) {
+        if (inputStream == null) {
+            throw new IllegalArgumentException("Excel input stream is required");
+        }
+
         int totalRowsParsed = 0;
         int studentsInserted = 0;
         int studentsUpdated = 0;
@@ -59,7 +74,7 @@ public class ExcelImportService {
         List<String> warnings = new ArrayList<>();
         String detectedFileType = "Unknown";
 
-        try (InputStream is = file.getInputStream();
+        try (InputStream is = inputStream;
              Workbook workbook = WorkbookFactory.create(is)) {
 
             for (int s = 0; s < workbook.getNumberOfSheets(); s++) {
