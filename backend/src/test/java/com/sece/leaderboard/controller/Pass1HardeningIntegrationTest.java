@@ -122,17 +122,7 @@ class Pass1HardeningIntegrationTest {
         seedBand(skillRack, "points", "GTE", 3500, 80);
         seedBand(skillRack, "points", "GTE", 7500, 100);
 
-        applyMigrationView("/db/migration/V5__week_level_weight_renormalization.sql");
-        for (String viewName : List.of(
-                "v_rank_class_toppers",
-                "v_rank_department_year_toppers",
-                "v_rank_department_toppers",
-                "v_rank_year_toppers",
-                "v_rank_college_toppers"
-        )) {
-            jdbcTemplate.execute("DROP TABLE IF EXISTS " + viewName + " CASCADE");
-        }
-        applyMigrationView("/db/migration/V7__expose_skillrack_rank.sql");
+        applySchemaViews("/db/migration/V1__initial_schema.sql");
     }
 
     @Test
@@ -478,12 +468,35 @@ class Pass1HardeningIntegrationTest {
                 platform, metricKey, operator, BigDecimal.valueOf(threshold), BigDecimal.valueOf(score)));
     }
 
-    private void applyMigrationView(String resourcePath) throws IOException {
+    private void applySchemaViews(String resourcePath) throws IOException {
+        List<String> existingTables = jdbcTemplate.queryForList(
+                "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE'",
+                String.class
+        );
+        for (String viewName : List.of(
+                "v_rank_class_toppers",
+                "v_rank_department_year_toppers",
+                "v_rank_department_toppers",
+                "v_rank_dept_year_toppers",
+                "v_rank_dept_toppers",
+                "v_rank_year_toppers",
+                "v_rank_college_toppers",
+                "v_student_overall_scores"
+        )) {
+            if (existingTables.stream().anyMatch(name -> name.equalsIgnoreCase(viewName))) {
+                jdbcTemplate.execute("DROP TABLE IF EXISTS " + viewName + " CASCADE");
+            }
+        }
         try (var stream = getClass().getResourceAsStream(resourcePath)) {
             if (stream == null) {
                 throw new IllegalStateException("Missing test resource: " + resourcePath);
             }
-            jdbcTemplate.execute(new String(stream.readAllBytes(), StandardCharsets.UTF_8));
+            String sql = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            int viewStart = sql.indexOf("DROP VIEW IF EXISTS v_rank_class_toppers CASCADE;");
+            if (viewStart < 0) {
+                throw new IllegalStateException("View definitions missing from " + resourcePath);
+            }
+            jdbcTemplate.execute(sql.substring(viewStart));
         }
     }
 

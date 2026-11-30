@@ -1114,31 +1114,42 @@ class RollingCtImportTest {
     }
 
     private void createScoringView() throws IOException {
-        try (var migration = getClass().getResourceAsStream(
-                "/db/migration/V5__week_level_weight_renormalization.sql")) {
+        dropHibernateDummyViewTables();
+        try (var migration = getClass().getResourceAsStream("/db/migration/V1__initial_schema.sql")) {
             if (migration == null) {
-                throw new IllegalStateException("V5 scoring view migration is missing from the test classpath.");
+                throw new IllegalStateException("V1__initial_schema.sql is missing from the test classpath.");
             }
-            jdbcTemplate.execute(new String(migration.readAllBytes(), StandardCharsets.UTF_8));
+            String sql = new String(migration.readAllBytes(), StandardCharsets.UTF_8);
+            int viewStart = sql.indexOf("DROP VIEW IF EXISTS v_rank_class_toppers CASCADE;");
+            if (viewStart < 0) {
+                throw new IllegalStateException("View definitions missing from V1__initial_schema.sql.");
+            }
+            jdbcTemplate.execute(sql.substring(viewStart));
         }
     }
 
     private void applySkillRackRankView() throws IOException {
+        createScoringView();
+    }
+
+    private void dropHibernateDummyViewTables() {
+        List<String> existingTables = jdbcTemplate.queryForList(
+                "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE'",
+                String.class
+        );
         for (String viewName : List.of(
                 "v_rank_class_toppers",
                 "v_rank_department_year_toppers",
                 "v_rank_department_toppers",
+                "v_rank_dept_year_toppers",
+                "v_rank_dept_toppers",
                 "v_rank_year_toppers",
-                "v_rank_college_toppers"
+                "v_rank_college_toppers",
+                "v_student_overall_scores"
         )) {
-            jdbcTemplate.execute("DROP TABLE IF EXISTS " + viewName + " CASCADE");
-        }
-        try (var migration = getClass().getResourceAsStream(
-                "/db/migration/V7__expose_skillrack_rank.sql")) {
-            if (migration == null) {
-                throw new IllegalStateException("V7 SkillRack rank migration is missing from the test classpath.");
+            if (existingTables.stream().anyMatch(name -> name.equalsIgnoreCase(viewName))) {
+                jdbcTemplate.execute("DROP TABLE IF EXISTS " + viewName + " CASCADE");
             }
-            jdbcTemplate.execute(new String(migration.readAllBytes(), StandardCharsets.UTF_8));
         }
     }
 }

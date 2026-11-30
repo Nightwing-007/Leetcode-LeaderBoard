@@ -1,3 +1,8 @@
+-- Consolidated initial schema for SECE Coding Leaderboard
+-- Includes core tables, 5-week rolling CT tracking & archive tables,
+-- 5 coding platforms, 24 piecewise-linear LeetCode/SkillRack score bands,
+-- performance indexes, and 8 scoring/ranking views.
+
 CREATE TABLE IF NOT EXISTS coding_platforms (
     id SERIAL PRIMARY KEY,
     platform_name VARCHAR(50) UNIQUE NOT NULL,
@@ -6,7 +11,11 @@ CREATE TABLE IF NOT EXISTS coding_platforms (
 );
 
 INSERT INTO coding_platforms (platform_name, weight_percentage) VALUES
-    ('LeetCode', 30.00), ('SkillRack', 10.00), ('AtCoder', 20.00), ('Codeforces', 20.00)
+    ('LeetCode', 30.00),
+    ('SkillRack', 10.00),
+    ('AtCoder', 20.00),
+    ('Codeforces', 20.00),
+    ('Digri', 20.00)
 ON CONFLICT (platform_name) DO UPDATE SET weight_percentage = EXCLUDED.weight_percentage;
 
 CREATE TABLE IF NOT EXISTS students (
@@ -21,8 +30,6 @@ CREATE TABLE IF NOT EXISTS students (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP,
     updated_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
-
-ALTER TABLE students ADD COLUMN IF NOT EXISTS gender VARCHAR(20) DEFAULT 'Male';
 
 CREATE TABLE IF NOT EXISTS tracking_weeks (
     week_id VARCHAR(10) PRIMARY KEY,
@@ -69,9 +76,6 @@ CREATE TABLE IF NOT EXISTS assessments (
     created_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
 );
 
-ALTER TABLE assessments ADD COLUMN IF NOT EXISTS mcq_score NUMERIC(10,2);
-ALTER TABLE assessments ADD COLUMN IF NOT EXISTS week_id VARCHAR(10) REFERENCES tracking_weeks(week_id);
-
 CREATE TABLE IF NOT EXISTS weekly_platform_performance (
     id BIGSERIAL PRIMARY KEY,
     student_id BIGINT NOT NULL REFERENCES students(id) ON DELETE CASCADE,
@@ -87,9 +91,6 @@ CREATE TABLE IF NOT EXISTS weekly_platform_performance (
     updated_at TIMESTAMP WITH TIME ZONE NOT NULL DEFAULT CURRENT_TIMESTAMP,
     CONSTRAINT uq_weekly_student_platform UNIQUE (student_id, platform_id, week_id)
 );
-
-CREATE INDEX IF NOT EXISTS idx_weekly_performance_week
-    ON weekly_platform_performance(week_id, platform_id);
 
 CREATE TABLE IF NOT EXISTS archived_platform_performance (
     id BIGSERIAL PRIMARY KEY,
@@ -137,113 +138,6 @@ CREATE TABLE IF NOT EXISTS platform_score_bands (
         UNIQUE (platform_id, metric_key, comparison_operator, threshold_value)
 );
 
-UPDATE coding_platforms legacy
-SET platform_name = 'Digri'
-WHERE legacy.id = (
-    SELECT id
-    FROM coding_platforms
-    WHERE UPPER(platform_name) IN ('DEGRE.AI', 'DEGREE_AI', 'DEGREE.AI')
-    ORDER BY id
-    LIMIT 1
-)
-AND NOT EXISTS (
-    SELECT 1 FROM coding_platforms WHERE UPPER(platform_name) = 'DIGRI'
-);
-
-DELETE FROM platform_performance legacy
-USING platform_performance digri,
-      coding_platforms legacy_platform,
-      coding_platforms digri_platform
-WHERE legacy.platform_id = legacy_platform.id
-  AND UPPER(legacy_platform.platform_name) IN ('DEGRE.AI', 'DEGREE_AI', 'DEGREE.AI')
-  AND digri.platform_id = digri_platform.id
-  AND UPPER(digri_platform.platform_name) = 'DIGRI'
-  AND legacy.student_id = digri.student_id;
-UPDATE platform_performance performance
-SET platform_id = digri_platform.id
-FROM coding_platforms legacy_platform, coding_platforms digri_platform
-WHERE performance.platform_id = legacy_platform.id
-  AND UPPER(legacy_platform.platform_name) IN ('DEGRE.AI', 'DEGREE_AI', 'DEGREE.AI')
-  AND UPPER(digri_platform.platform_name) = 'DIGRI';
-
-DELETE FROM weekly_platform_performance legacy
-USING weekly_platform_performance digri,
-      coding_platforms legacy_platform,
-      coding_platforms digri_platform
-WHERE legacy.platform_id = legacy_platform.id
-  AND UPPER(legacy_platform.platform_name) IN ('DEGRE.AI', 'DEGREE_AI', 'DEGREE.AI')
-  AND digri.platform_id = digri_platform.id
-  AND UPPER(digri_platform.platform_name) = 'DIGRI'
-  AND legacy.student_id = digri.student_id
-  AND legacy.week_id = digri.week_id;
-UPDATE weekly_platform_performance performance
-SET platform_id = digri_platform.id
-FROM coding_platforms legacy_platform, coding_platforms digri_platform
-WHERE performance.platform_id = legacy_platform.id
-  AND UPPER(legacy_platform.platform_name) IN ('DEGRE.AI', 'DEGREE_AI', 'DEGREE.AI')
-  AND UPPER(digri_platform.platform_name) = 'DIGRI';
-
-DELETE FROM platform_accounts legacy
-USING platform_accounts digri,
-      coding_platforms legacy_platform,
-      coding_platforms digri_platform
-WHERE legacy.platform_id = legacy_platform.id
-  AND UPPER(legacy_platform.platform_name) IN ('DEGRE.AI', 'DEGREE_AI', 'DEGREE.AI')
-  AND digri.platform_id = digri_platform.id
-  AND UPPER(digri_platform.platform_name) = 'DIGRI'
-  AND legacy.student_id = digri.student_id;
-UPDATE platform_accounts account
-SET platform_id = digri_platform.id
-FROM coding_platforms legacy_platform, coding_platforms digri_platform
-WHERE account.platform_id = legacy_platform.id
-  AND UPPER(legacy_platform.platform_name) IN ('DEGRE.AI', 'DEGREE_AI', 'DEGREE.AI')
-  AND UPPER(digri_platform.platform_name) = 'DIGRI';
-
-UPDATE assessments assessment
-SET platform_id = digri_platform.id
-FROM coding_platforms legacy_platform, coding_platforms digri_platform
-WHERE assessment.platform_id = legacy_platform.id
-  AND UPPER(legacy_platform.platform_name) IN ('DEGRE.AI', 'DEGREE_AI', 'DEGREE.AI')
-  AND UPPER(digri_platform.platform_name) = 'DIGRI';
-UPDATE archived_platform_performance performance
-SET platform_id = digri_platform.id
-FROM coding_platforms legacy_platform, coding_platforms digri_platform
-WHERE performance.platform_id = legacy_platform.id
-  AND UPPER(legacy_platform.platform_name) IN ('DEGRE.AI', 'DEGREE_AI', 'DEGREE.AI')
-  AND UPPER(digri_platform.platform_name) = 'DIGRI';
-UPDATE archived_assessments assessment
-SET platform_id = digri_platform.id
-FROM coding_platforms legacy_platform, coding_platforms digri_platform
-WHERE assessment.platform_id = legacy_platform.id
-  AND UPPER(legacy_platform.platform_name) IN ('DEGRE.AI', 'DEGREE_AI', 'DEGREE.AI')
-  AND UPPER(digri_platform.platform_name) = 'DIGRI';
-
-DELETE FROM platform_score_bands legacy
-USING platform_score_bands digri,
-      coding_platforms legacy_platform,
-      coding_platforms digri_platform
-WHERE legacy.platform_id = legacy_platform.id
-  AND UPPER(legacy_platform.platform_name) IN ('DEGRE.AI', 'DEGREE_AI', 'DEGREE.AI')
-  AND digri.platform_id = digri_platform.id
-  AND UPPER(digri_platform.platform_name) = 'DIGRI'
-  AND legacy.metric_key = digri.metric_key
-  AND legacy.comparison_operator = digri.comparison_operator
-  AND legacy.threshold_value = digri.threshold_value;
-UPDATE platform_score_bands band
-SET platform_id = digri_platform.id
-FROM coding_platforms legacy_platform, coding_platforms digri_platform
-WHERE band.platform_id = legacy_platform.id
-  AND UPPER(legacy_platform.platform_name) IN ('DEGRE.AI', 'DEGREE_AI', 'DEGREE.AI')
-  AND UPPER(digri_platform.platform_name) = 'DIGRI';
-
-DELETE FROM coding_platforms legacy
-WHERE UPPER(legacy.platform_name) IN ('DEGRE.AI', 'DEGREE_AI', 'DEGREE.AI')
-  AND EXISTS (SELECT 1 FROM coding_platforms WHERE UPPER(platform_name) = 'DIGRI');
-
-INSERT INTO coding_platforms (platform_name, weight_percentage)
-VALUES ('Digri', 20.00)
-ON CONFLICT (platform_name) DO UPDATE SET weight_percentage = EXCLUDED.weight_percentage;
-
 CREATE INDEX IF NOT EXISTS idx_students_reg_no ON students(register_number);
 CREATE INDEX IF NOT EXISTS idx_students_dept ON students(department);
 CREATE INDEX IF NOT EXISTS idx_students_year ON students(academic_year);
@@ -251,6 +145,7 @@ CREATE INDEX IF NOT EXISTS idx_students_section ON students(section);
 CREATE INDEX IF NOT EXISTS idx_students_composite ON students(department, academic_year, section);
 CREATE INDEX IF NOT EXISTS idx_perf_student_platform ON platform_performance(student_id, platform_id);
 CREATE INDEX IF NOT EXISTS idx_assessments_week_platform ON assessments(week_id, platform_id);
+CREATE INDEX IF NOT EXISTS idx_weekly_performance_week ON weekly_platform_performance(week_id, platform_id);
 
 DELETE FROM platform_score_bands
 WHERE platform_id IN (SELECT id FROM coding_platforms WHERE UPPER(platform_name) IN ('LEETCODE', 'SKILLRACK'));

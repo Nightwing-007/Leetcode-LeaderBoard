@@ -115,9 +115,7 @@ The active database keeps the existing core tables and adds week history, score 
 | `archived_assessments` | Same-database archive of assessment rows rolled out of the active window |
 | `platform_score_bands` | Editable metric thresholds and 0–100 scores for rank/points normalization |
 
-`schema.sql` is used by application SQL initialization. `db/migration/V3__five_week_rolling_ct.sql` carries the additive PostgreSQL upgrade path for an existing database. It renames legacy `Degre.AI` platform rows to `Digri`. The views `v_student_overall_scores` and `v_rank_*` remain the public ranking layer.
-
-`college_dashboard_schema_v2.sql` remains a separate, unused schema. The application extends its existing backend model rather than switching to that alternative.
+`schema.sql` is synchronized with `db/migration/V1__initial_schema.sql` and used by application SQL initialization. Fresh PostgreSQL installations initialize cleanly from `V1__initial_schema.sql` (including all tables, 5 coding platforms including `Digri`, 24 piecewise-linear score bands, indexes, and ranking views). The views `v_student_overall_scores` and `v_rank_*` remain the public ranking layer.
 
 ### Current scoring rules
 
@@ -138,18 +136,18 @@ The 09, 16, 24, and 30 October 2026 directories are treated as the sequential we
 
 ### Completed
 
-- Added the `tracking_weeks`, `weekly_platform_performance`, archive, and editable score-band schema, plus the V3 PostgreSQL migration.
+- Consolidated the database schema, 5 coding platforms, 24 piecewise-linear score bands, indexes, and 8 ranking/scoring views into `db/migration/V1__initial_schema.sql` (synchronized with `schema.sql`).
 - Reworked overall-score and dependent topper views to use the latest active week for rank-band platforms, Digri's active-week assessment average, missing-score exclusion, normalized weighting, and existing category tiers.
 - Added week-aware imports to `ExcelImportService`; `/api/v1/admin/upload` accepts `weekId` and defaults to today's ISO date. The legacy `/upload-excel` route remains available.
 - Added same-week replacement by imported platform, a transaction-serialized five-active-week window, oldest-week archival, and latest-week synchronization of `platform_performance`.
 - Updated the opt-in seeder to discover dated snapshot directories in chronological order, select the intended LeetCode and PGP sheets, preserve the empty-database guard, and fail the whole seed transaction on invalid data.
 - Renamed the platform to Digri in SQL, backend logic/DTOs/controllers, and frontend labels. The student-save DTO accepts legacy `degre*` request fields as input aliases.
 - Added tests for four-week seeder discovery, sequential weekly imports, replacement, six-week rollover, Digri mark averaging and missing-weight renormalization, points fallback, and rollback after a malformed workbook.
-- Kept student workbooks ignored by Git. The seeder has not been run against the live database.
+- Kept student workbooks ignored by Git.
 
 ### Remaining work and operational cautions
 
 - No Codeforces or AtCoder rank reports were supplied; their normalized scores intentionally remain null until rank data and bands are approved.
-- The four historical snapshots have not been loaded into PostgreSQL. Verify the target database is empty and configured correctly before explicitly enabling the seeder; it refuses non-empty student/week datasets.
-- Test coverage uses H2 for automated verification. Apply `V3__five_week_rolling_ct.sql` to an existing PostgreSQL database and validate the ranking views against PostgreSQL before production rollout.
+- Verify the target PostgreSQL database is backed up and empty/initialized with `V1__initial_schema.sql` before explicitly enabling the seeder; it refuses non-empty student/week datasets.
+- Test coverage uses H2 for automated verification. Apply `db/migration/V1__initial_schema.sql` to a PostgreSQL database and validate the ranking views against PostgreSQL before production rollout.
 - Existing records in `platform_performance` without week-keyed snapshots do not participate in the new weekly scoring view until their corresponding week data is ingested.
