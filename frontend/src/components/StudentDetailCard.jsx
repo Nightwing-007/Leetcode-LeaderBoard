@@ -329,14 +329,14 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
                     {/* Platform Grid */}
                     <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(85px, 1fr))', gap: '0.4rem', textAlign: 'center' }}>
                       <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
-                        <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#10B981' }}>{pSolved ?? 'N/A'}</div>
+                        <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#10B981' }}>{pSolved ?? '—'}</div>
                         <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>Problems Solved</div>
                       </div>
 
                       {(pRating != null || 'contestRating' in platform || 'rating' in platform) && (
                         <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
                           <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--sece-navy-700)' }}>
-                            {pRating != null ? `🔥 ${Math.round(Number(pRating))}` : 'N/A'}
+                            {pRating != null ? `🔥 ${Math.round(Number(pRating))}` : '—'}
                           </div>
                           <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>
                             {pName.toLowerCase().includes('skillrack') ? 'SkillRack Points' : 'Contest Rating'}
@@ -347,7 +347,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
                       {(pScore != null || 'assessmentScore' in platform) && (
                         <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
                           <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#D97706' }}>
-                            {pScore != null ? Number(pScore).toLocaleString() : 'N/A'}
+                            {pScore != null ? Number(pScore).toLocaleString() : '—'}
                           </div>
                           <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>
                             {pName.toLowerCase().includes('skillrack') ? 'SkillRack Points' : 'Score'}
@@ -360,7 +360,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
                           <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--sece-gold-600)' }}>
                             {pRank != null && Number(pRank) > 0 && Number(pRank) < 900000
                               ? `#${Number(pRank).toLocaleString()}`
-                              : 'N/A'}
+                              : '—'}
                           </div>
                           <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>
                             {pName.toLowerCase().includes('skillrack') ? 'SkillRack Global Rank' : 'Global Rank'}

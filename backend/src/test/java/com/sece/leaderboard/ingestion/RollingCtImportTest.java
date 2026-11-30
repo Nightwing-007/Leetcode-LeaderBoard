@@ -16,7 +16,9 @@ import com.sece.leaderboard.service.LeaderboardService;
 import com.sece.leaderboard.exception.BatchUploadException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sece.leaderboard.controller.AdminController;
 import com.sece.leaderboard.controller.LeaderboardController;
+import com.sece.leaderboard.controller.StudentController;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -51,6 +53,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 class RollingCtImportTest {
 
     @Autowired private ExcelImportService excelImportService;
+    @Autowired private AdminController adminController;
+    @Autowired private StudentController studentController;
     @Autowired private LeaderboardService leaderboardService;
     @Autowired private StudentRepository studentRepository;
     @Autowired private CodingPlatformRepository codingPlatformRepository;
@@ -148,9 +152,10 @@ class RollingCtImportTest {
 
     @Test
     void batchUploadPersistsAllFivePlatformsForOneWeek() throws Exception {
+        LocalDate week = LocalDate.parse("2026-10-09");
         BatchUploadResponseDto response = excelImportService.importBatch(
                 batchFiles(100000, 3000, 1400, 1100, 72),
-                LocalDate.parse("2026-10-09"),
+                week,
                 null
         );
 
@@ -162,6 +167,162 @@ class RollingCtImportTest {
         assertEquals(5, platformPerformanceRepository.findByStudentId(
                 studentRepository.findAll().get(0).getId()
         ).size());
+        assertImportedMetrics("24CS001", "Codeforces", week, 300, 1400, 14000L);
+        assertImportedMetrics("24CS001", "AtCoder", week, 250, 1100, 11000L);
+        assertEquals("cf-test-student", jdbcTemplate.queryForObject(
+                "SELECT pa.platform_username FROM platform_accounts pa "
+                        + "JOIN students s ON s.id = pa.student_id "
+                        + "JOIN coding_platforms cp ON cp.id = pa.platform_id "
+                        + "WHERE s.register_number = '24CS001' AND cp.platform_name = 'Codeforces'",
+                String.class
+        ));
+        assertEquals(week.toString(), assessmentRepository.findAll().get(0).getTrackingWeek().getWeekId());
+        assertEquals("Assessment 1", assessmentRepository.findAll().get(0).getAssessmentName());
+        assertEquals(72, assessmentRepository.findAll().get(0).getScore().intValue());
+    }
+
+    @Test
+    void batchUploadEndpointPersistsAllFivePlatformsViaHttp() throws Exception {
+        LocalDate week = LocalDate.parse("2026-10-09");
+        MockMvc adminApi = MockMvcBuilders.standaloneSetup(adminController).build();
+        MockMultipartFile[] files = batchFiles(100000, 3000, 1400, 1100, 72);
+
+        var requestBuilder = org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart("/api/v1/admin/upload/batch")
+                .file(files[0])
+                .file(files[1])
+                .file(files[2])
+                .file(files[3])
+                .file(files[4])
+                .param("weekId", week.toString());
+
+        adminApi.perform(requestBuilder)
+                .andExpect(status().isOk());
+
+        assertEquals(5, weeklyPerformanceRepository.count());
+        assertEquals(1, assessmentRepository.count());
+        assertEquals(5, platformPerformanceRepository.findByStudentId(
+                studentRepository.findAll().get(0).getId()
+        ).size());
+        assertImportedMetrics("24CS001", "Codeforces", week, 300, 1400, 14000L);
+        assertImportedMetrics("24CS001", "AtCoder", week, 250, 1100, 11000L);
+    }
+
+    @Test
+    void codeforcesSingleFileImportsFlexibleRanksAndAllPerformanceMetrics() throws Exception {
+        LocalDate week = LocalDate.parse("2026-10-09");
+        byte[] workbook = workbookWithSheets(
+                new String[][]{
+                        {"Register No", "Name", "Handle", "Problems Solved", "Contest Rating", "Global Rank"},
+                        {"Register No", "Name", "Codeforces Username", "Codeforces Solved", "Codeforces Rating", "Codeforces Rank"},
+                        {"Register No", "Name", "CF Handle", "CF Solved", "CF Rating", "CF Rank"},
+                        {"Register No", "Name", "Username", "Solved", "Rating", "Rank"},
+                        {"Register No", "Name", "Codeforces Username", "Codeforces Problems Solved", "Codeforces Contest Rating", "World Rank"}
+                },
+                new Object[][][]{
+                        {
+                                {"24CS001", "Formatted Rank", "cf-formatted", 321, 1875, "#12,450"},
+                                {"24CS002", "Not Available Rank", "cf-na", 123, 1400, "N/A"},
+                                {"24CS003", "Zero Rank", "cf-zero", 90, 1100, 0},
+                                {"24CS004", "Missing Rank", "cf-missing", 45, 900, null},
+                                {"24CS009", "Dash Rank", "cf-dash", 40, 800, "-"},
+                                {"24CS010", "EmDash Rank", "cf-emdash", 35, 750, "—"},
+                                {"24CS011", "Negative Rank", "cf-neg", 30, 700, -10}
+                        },
+                        {{"24CS005", "Named Rank", "cf-named", 80, 1000, "#8,765"}},
+                        {{"24CS006", "CF Rank Alias", "cf-alias", 70, 950, 4321}},
+                        {{"24CS007", "Rank Alias", "cf-generic", 60, 900, "N/A"}},
+                        {{"24CS008", "World Rank Alias", "cf-world", 50, 850, 9876}}
+                }
+        );
+
+        UploadResponseDto response = excelImportService.importExcelFile(
+                multipart("codeforces.xlsx", workbook), week
+        );
+
+        assertTrue(response.isSuccess(), response.getMessage());
+        assertEquals(11, weeklyPerformanceRepository.count());
+        assertImportedMetrics("24CS001", "Codeforces", week, 321, 1875, 12450L);
+        assertImportedMetrics("24CS002", "Codeforces", week, 123, 1400, null);
+        assertImportedMetrics("24CS003", "Codeforces", week, 90, 1100, null);
+        assertImportedMetrics("24CS004", "Codeforces", week, 45, 900, null);
+        assertImportedMetrics("24CS009", "Codeforces", week, 40, 800, null);
+        assertImportedMetrics("24CS010", "Codeforces", week, 35, 750, null);
+        assertImportedMetrics("24CS011", "Codeforces", week, 30, 700, null);
+        assertImportedMetrics("24CS005", "Codeforces", week, 80, 1000, 8765L);
+        assertImportedMetrics("24CS006", "Codeforces", week, 70, 950, 4321L);
+        assertImportedMetrics("24CS007", "Codeforces", week, 60, 900, null);
+        assertImportedMetrics("24CS008", "Codeforces", week, 50, 850, 9876L);
+        assertEquals("cf-formatted", platformUsername("24CS001", "Codeforces"));
+        createScoringView();
+        applySkillRackRankView();
+        var codeforcesProfile = studentController.getStudentByRegisterNumber("24CS001")
+                .getBody().getPlatformMetrics().get("codeforces");
+        assertEquals("cf-formatted", codeforcesProfile.getPlatformUsername());
+        assertEquals(321, codeforcesProfile.getProblemsSolved());
+        assertDecimalEquals(1875, codeforcesProfile.getRating());
+        assertEquals(12450L, codeforcesProfile.getGlobalRank());
+    }
+
+    @Test
+    void atcoderSingleFileImportsFlexibleRanksAndAllPerformanceMetrics() throws Exception {
+        LocalDate week = LocalDate.parse("2026-10-09");
+        byte[] workbook = workbookWithSheets(
+                new String[][]{
+                        {"Register No", "Name", "Username", "Problems Solved", "Contest Rating", "Global Rank"},
+                        {"Register No", "Name", "AtCoder ID", "AtCoder Solved", "AtCoder Rating", "AtCoder Rank"},
+                        {"Register No", "Name", "Handle", "Solved", "Rating", "AC Rank"}
+                },
+                new Object[][][]{
+                        {
+                                {"24CS001", "Generic Headers", "ac-generic", 220, 1620, "25,300"},
+                                {"24CS002", "Unavailable Rank", "ac-na", 100, 1200, "N/A"},
+                                {"24CS005", "Dash Rank", "ac-dash", 95, 1150, "-"},
+                                {"24CS006", "EmDash Rank", "ac-emdash", 85, 1050, "—"}
+                        },
+                        {{"24CS003", "Named Rank", "ac-named", 180, 1400, "#2,450"}},
+                        {{"24CS004", "AC Rank Alias", "ac-alias", 90, 1100, 8100}}
+                }
+        );
+
+        UploadResponseDto response = excelImportService.importExcelFile(
+                multipart("atcoder.xlsx", workbook), week
+        );
+
+        assertTrue(response.isSuccess(), response.getMessage());
+        assertEquals(6, weeklyPerformanceRepository.count());
+        assertImportedMetrics("24CS001", "AtCoder", week, 220, 1620, 25300L);
+        assertImportedMetrics("24CS002", "AtCoder", week, 100, 1200, null);
+        assertImportedMetrics("24CS005", "AtCoder", week, 95, 1150, null);
+        assertImportedMetrics("24CS006", "AtCoder", week, 85, 1050, null);
+        assertImportedMetrics("24CS003", "AtCoder", week, 180, 1400, 2450L);
+        assertImportedMetrics("24CS004", "AtCoder", week, 90, 1100, 8100L);
+        assertEquals("ac-generic", platformUsername("24CS001", "AtCoder"));
+        createScoringView();
+        applySkillRackRankView();
+        var atcoderProfile = studentController.getStudentByRegisterNumber("24CS001")
+                .getBody().getPlatformMetrics().get("atcoder");
+        assertEquals("ac-generic", atcoderProfile.getPlatformUsername());
+        assertEquals(220, atcoderProfile.getProblemsSolved());
+        assertDecimalEquals(1620, atcoderProfile.getRating());
+        assertEquals(25300L, atcoderProfile.getGlobalRank());
+    }
+
+    @Test
+    void digriAssessmentNameAndUploadedWeekArePersisted() throws Exception {
+        LocalDate week = LocalDate.parse("2026-10-09");
+        byte[] workbook = workbook("Digri",
+                new String[]{"Register No", "Name", "Assessment Name", "Assessment Score", "Week ID"},
+                new Object[]{"24CS001", "Digri Student", "Weekly Assessment 3", 72, week.toString()});
+
+        UploadResponseDto response = excelImportService.importExcelFile(
+                multipart("digri.xlsx", workbook), week
+        );
+
+        assertTrue(response.isSuccess(), response.getMessage());
+        assertEquals(1, assessmentRepository.count());
+        assertEquals("Weekly Assessment 3", assessmentRepository.findAll().get(0).getAssessmentName());
+        assertEquals(week.toString(), assessmentRepository.findAll().get(0).getTrackingWeek().getWeekId());
+        assertEquals(72, assessmentRepository.findAll().get(0).getScore().intValue());
     }
 
     @Test
@@ -206,6 +367,8 @@ class RollingCtImportTest {
         assertFalse(replacement.archiveRolloverOccurred());
         assertEquals(5, replacement.totalFilesProcessed());
         assertEquals(88, assessmentRepository.findAll().get(0).getScore().intValue());
+        assertImportedMetrics("24CS001", "Codeforces", week, 300, 1500, 15000L);
+        assertImportedMetrics("24CS001", "AtCoder", week, 250, 1300, 13000L);
         assertEquals(100000L, jdbcTemplate.queryForObject(
                 "SELECT global_rank FROM weekly_platform_performance w "
                         + "JOIN coding_platforms cp ON cp.id = w.platform_id "
@@ -748,6 +911,36 @@ class RollingCtImportTest {
         return workbookWithRows(sheetName, headers, new Object[][]{values});
     }
 
+    private byte[] workbookWithSheets(String[][] headers, Object[][][] rows) throws Exception {
+        try (XSSFWorkbook workbook = new XSSFWorkbook();
+             ByteArrayOutputStream output = new ByteArrayOutputStream()) {
+            for (int i = 0; i < headers.length; i++) {
+                addSheet(workbook, "Sheet " + (i + 1), headers[i], rows[i]);
+            }
+            workbook.write(output);
+            return output.toByteArray();
+        }
+    }
+
+    private void addSheet(XSSFWorkbook workbook, String name, String[] headers, Object[][] rows) {
+        Sheet sheet = workbook.createSheet(name);
+        Row header = sheet.createRow(0);
+        for (int i = 0; i < headers.length; i++) {
+            header.createCell(i).setCellValue(headers[i]);
+        }
+        for (int rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+            Row data = sheet.createRow(rowIndex + 1);
+            for (int i = 0; i < rows[rowIndex].length; i++) {
+                Object value = rows[rowIndex][i];
+                if (value instanceof Number number) {
+                    data.createCell(i).setCellValue(number.doubleValue());
+                } else if (value != null) {
+                    data.createCell(i).setCellValue(value.toString());
+                }
+            }
+        }
+    }
+
     private byte[] scoringLeetCodeWorkbook() throws Exception {
         return workbookWithRows("LeetCode",
                 new String[]{"Register No", "Name", "Global Rank", "ALL"},
@@ -826,17 +1019,87 @@ class RollingCtImportTest {
         );
     }
 
+    private void assertImportedMetrics(String registerNumber, String platformName, LocalDate week,
+                                       int solved, int rating, Long globalRank) {
+        String identity = "JOIN students s ON s.id = p.student_id "
+                + "JOIN coding_platforms cp ON cp.id = p.platform_id "
+                + "WHERE s.register_number = ? AND cp.platform_name = ? ";
+        Object[] args = {registerNumber, platformName};
+        assertEquals(solved, jdbcTemplate.queryForObject(
+                "SELECT p.problems_solved FROM platform_performance p " + identity,
+                Integer.class, args
+        ));
+        BigDecimal currentRating = jdbcTemplate.queryForObject(
+                "SELECT p.rating FROM platform_performance p " + identity,
+                BigDecimal.class, args
+        );
+        assertDecimalEquals(rating, currentRating);
+        assertEquals(globalRank, jdbcTemplate.queryForObject(
+                "SELECT p.global_rank FROM platform_performance p " + identity,
+                Long.class, args
+        ));
+        assertDecimalEquals(rating, jdbcTemplate.queryForObject(
+                "SELECT p.contest_rating FROM platform_performance p " + identity,
+                BigDecimal.class, args
+        ));
+
+        String weeklyIdentity = "JOIN students s ON s.id = w.student_id "
+                + "JOIN coding_platforms cp ON cp.id = w.platform_id "
+                + "WHERE s.register_number = ? AND cp.platform_name = ? AND w.week_id = ? ";
+        Object[] weeklyArgs = {registerNumber, platformName, week.toString()};
+        assertEquals(solved, jdbcTemplate.queryForObject(
+                "SELECT w.problems_solved FROM weekly_platform_performance w " + weeklyIdentity,
+                Integer.class, weeklyArgs
+        ));
+        assertDecimalEquals(rating, jdbcTemplate.queryForObject(
+                "SELECT w.rating FROM weekly_platform_performance w " + weeklyIdentity,
+                BigDecimal.class, weeklyArgs
+        ));
+        assertEquals(globalRank, jdbcTemplate.queryForObject(
+                "SELECT w.global_rank FROM weekly_platform_performance w " + weeklyIdentity,
+                Long.class, weeklyArgs
+        ));
+        assertDecimalEquals(rating, jdbcTemplate.queryForObject(
+                "SELECT w.contest_rating FROM weekly_platform_performance w " + weeklyIdentity,
+                BigDecimal.class, weeklyArgs
+        ));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM weekly_platform_performance w " + weeklyIdentity
+                        + "AND w.normalized_score IS NOT NULL",
+                Integer.class, weeklyArgs
+        ));
+    }
+
+    private String platformUsername(String registerNumber, String platformName) {
+        return jdbcTemplate.queryForObject(
+                "SELECT pa.platform_username FROM platform_accounts pa "
+                        + "JOIN students s ON s.id = pa.student_id "
+                        + "JOIN coding_platforms cp ON cp.id = pa.platform_id "
+                        + "WHERE s.register_number = ? AND cp.platform_name = ?",
+                String.class,
+                registerNumber,
+                platformName
+        );
+    }
+
+    private void assertDecimalEquals(int expected, BigDecimal actual) {
+        assertNotNull(actual);
+        assertEquals(0, actual.compareTo(BigDecimal.valueOf(expected)));
+    }
+
     private MockMultipartFile[] batchFiles(int leetCodeRank, int skillRackPoints, int codeforcesRating,
                                            int atCoderRating, int digriMark) throws Exception {
         return new MockMultipartFile[]{
                 multipart("leetcode.xlsx", leetcodeWorkbook(leetCodeRank, 250)),
                 multipart("skillrack.xlsx", skillRackWorkbook(skillRackPoints, 30000)),
                 multipart("codeforces.xlsx", workbook("Codeforces",
-                        new String[]{"Register No", "Name", "Codeforces Rating", "Codeforces Solved"},
-                        new Object[]{"24CS001", "Test Student", codeforcesRating, 300})),
+                        new String[]{"Register No", "Name", "CF Handle", "Contest Rating", "Problems Solved", "Global Rank"},
+                        new Object[]{"24CS001", "Test Student", "cf-test-student", codeforcesRating, 300,
+                                "#" + (codeforcesRating * 10)})),
                 multipart("atcoder.xlsx", workbook("AtCoder",
-                        new String[]{"Register No", "Name", "AtCoder Rating", "AtCoder Solved"},
-                        new Object[]{"24CS001", "Test Student", atCoderRating, 250})),
+                        new String[]{"Register No", "Name", "AtCoder ID", "Contest Rating", "Problems Solved", "World Rank"},
+                        new Object[]{"24CS001", "Test Student", "ac-test-student", atCoderRating, 250,
+                                atCoderRating * 10})),
                 multipart("digri.xlsx", digriWorkbook(digriMark))
         };
     }

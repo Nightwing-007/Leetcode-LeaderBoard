@@ -68,7 +68,15 @@ public class ExcelImportService {
         }
 
         try {
-            return importWorkbook(file.getInputStream(), weekDate, Set.of(), true);
+            String platform = detectPlatformForSheet(file.getOriginalFilename(), Map.of());
+            return importWorkbook(
+                    file.getInputStream(),
+                    weekDate,
+                    Set.of(),
+                    true,
+                    null,
+                    "Unknown".equalsIgnoreCase(platform) ? null : platform
+            );
         } catch (IOException e) {
             log.error("Failed to read uploaded Excel file", e);
             throw new RuntimeException("Error processing Excel file: " + e.getMessage(), e);
@@ -538,7 +546,7 @@ public class ExcelImportService {
         boolean updated = false;
 
         // --- A. LEETCODE PLATFORM ---
-        if ("LeetCode".equalsIgnoreCase(sheetPlatform) || colMap.containsKey("LEETCODE_ID") || colMap.containsKey("CONTEST_RATING")) {
+        if ("LeetCode".equalsIgnoreCase(sheetPlatform)) {
             CodingPlatform platform = getOrCreatePlatform("LeetCode", seedContext);
 
             String leetcodeUsername = getCleanStringValue(row, colMap.get("LEETCODE_ID"));
@@ -599,6 +607,7 @@ public class ExcelImportService {
             if (digriUsername != null && !digriUsername.isBlank()) {
                 savePlatformAccount(student, platform, digriUsername.trim(), seedContext);
             }
+            String rowAssessmentName = getCleanStringValue(row, colMap.get("DIGRI_ASSESSMENT_NAME"));
 
             BigDecimal sum = BigDecimal.ZERO;
             int count = 0;
@@ -609,7 +618,9 @@ public class ExcelImportService {
                 }
                 validateDigriMark(mark);
                 String assessmentName = getCellString(headerRow.getCell(colIdx)).trim();
-                if (assessmentName.isBlank()) {
+                if (rowAssessmentName != null && !rowAssessmentName.isBlank()) {
+                    assessmentName = rowAssessmentName.trim();
+                } else if (assessmentName.isBlank()) {
                     assessmentName = testName;
                 }
                 assessmentRepository.save(newAssessment(
@@ -629,7 +640,9 @@ public class ExcelImportService {
             if (count == 0 && directMark != null) {
                 validateDigriMark(directMark);
                 assessmentRepository.save(newAssessment(
-                        student, platform, trackingWeek, testName, directMark,
+                        student, platform, trackingWeek,
+                        rowAssessmentName == null || rowAssessmentName.isBlank() ? testName : rowAssessmentName.trim(),
+                        directMark,
                         getBigDecimalValue(row, colMap.get("WEEKLY_CODE"), null),
                         getBigDecimalValue(row, colMap.get("WEEKLY_MCQ"), null)
                 ));
@@ -660,20 +673,36 @@ public class ExcelImportService {
         }
 
         // --- E. ATCODER PLATFORM ---
-        if ("AtCoder".equalsIgnoreCase(sheetPlatform) || colMap.containsKey("ATCODER_RATING") || colMap.containsKey("ATCODER_ID")) {
+        if ("AtCoder".equalsIgnoreCase(sheetPlatform) || colMap.containsKey("ATCODER_RATING") || colMap.containsKey("ATCODER_ID")
+                || colMap.containsKey("ATCODER_RANK") || colMap.containsKey("ATCODER_SOLVED")) {
             CodingPlatform platform = getOrCreatePlatform("AtCoder", seedContext);
 
             String acUsername = getCleanStringValue(row, colMap.get("ATCODER_ID"));
+            String genericUsername = getCleanStringValue(row, colMap.get("PLATFORM_USERNAME"));
+            if ((acUsername == null || acUsername.isBlank()) && genericUsername != null) {
+                acUsername = genericUsername;
+            }
             if (acUsername != null && !acUsername.isBlank()) {
                 savePlatformAccount(student, platform, acUsername.trim(), seedContext);
             }
 
             PlatformPerformance perf = new PlatformPerformance(student, platform);
 
-            BigDecimal rating = getBigDecimalValue(row, colMap.get("ATCODER_RATING"), null);
-            Integer solved = getIntValue(row, colMap.get("ATCODER_SOLVED"), null);
-            if (rating != null) perf.setRating(rating);
+            BigDecimal rating = getBigDecimalValue(
+                    row, firstColumn(colMap, "ATCODER_RATING", "CONTEST_RATING"), null
+            );
+            Integer solved = getIntValue(
+                    row, firstColumn(colMap, "ATCODER_SOLVED", "SOLVED_TOTAL"), null
+            );
+            Long globalRank = getPositiveLongValue(
+                    row, firstColumn(colMap, "ATCODER_RANK", "GLOBAL_RANK"), null
+            );
+            if (rating != null) {
+                perf.setRating(rating);
+                perf.setContestRating(rating);
+            }
             if (solved != null) perf.setProblemsSolved(solved);
+            if (globalRank != null) perf.setGlobalRank(globalRank);
 
             perf.setUpdatedAt(ZonedDateTime.now());
             weekTrackingService.saveWeeklyPerformance(trackingWeek, student, platform, perf, weeklyPerformanceCache);
@@ -681,20 +710,36 @@ public class ExcelImportService {
         }
 
         // --- F. CODEFORCES PLATFORM ---
-        if ("Codeforces".equalsIgnoreCase(sheetPlatform) || colMap.containsKey("CODEFORCES_RATING") || colMap.containsKey("CODEFORCES_ID")) {
+        if ("Codeforces".equalsIgnoreCase(sheetPlatform) || colMap.containsKey("CODEFORCES_RATING") || colMap.containsKey("CODEFORCES_ID")
+                || colMap.containsKey("CODEFORCES_RANK") || colMap.containsKey("CODEFORCES_SOLVED")) {
             CodingPlatform platform = getOrCreatePlatform("Codeforces", seedContext);
 
             String cfUsername = getCleanStringValue(row, colMap.get("CODEFORCES_ID"));
+            String genericUsername = getCleanStringValue(row, colMap.get("PLATFORM_USERNAME"));
+            if ((cfUsername == null || cfUsername.isBlank()) && genericUsername != null) {
+                cfUsername = genericUsername;
+            }
             if (cfUsername != null && !cfUsername.isBlank()) {
                 savePlatformAccount(student, platform, cfUsername.trim(), seedContext);
             }
 
             PlatformPerformance perf = new PlatformPerformance(student, platform);
 
-            BigDecimal rating = getBigDecimalValue(row, colMap.get("CODEFORCES_RATING"), null);
-            Integer solved = getIntValue(row, colMap.get("CODEFORCES_SOLVED"), null);
-            if (rating != null) perf.setRating(rating);
+            BigDecimal rating = getBigDecimalValue(
+                    row, firstColumn(colMap, "CODEFORCES_RATING", "CONTEST_RATING"), null
+            );
+            Integer solved = getIntValue(
+                    row, firstColumn(colMap, "CODEFORCES_SOLVED", "SOLVED_TOTAL"), null
+            );
+            Long globalRank = getPositiveLongValue(
+                    row, firstColumn(colMap, "CODEFORCES_RANK", "GLOBAL_RANK"), null
+            );
+            if (rating != null) {
+                perf.setRating(rating);
+                perf.setContestRating(rating);
+            }
             if (solved != null) perf.setProblemsSolved(solved);
+            if (globalRank != null) perf.setGlobalRank(globalRank);
 
             perf.setUpdatedAt(ZonedDateTime.now());
             weekTrackingService.saveWeeklyPerformance(trackingWeek, student, platform, perf, weeklyPerformanceCache);
@@ -788,7 +833,7 @@ public class ExcelImportService {
         for (Cell cell : headerRow) {
             int c = cell.getColumnIndex();
             String raw = getCellString(cell).trim();
-            String upper = raw.toUpperCase();
+            String upper = raw.toUpperCase(Locale.ROOT).replaceAll("[_-]+", " ").replaceAll("\\s+", " ");
 
             // 1. Student Identity (Register / Roll Number)
             if (upper.matches(".*(REGISTER\\s*NO|REGISTER\\s*NUMBER|REGN?\\s*NO|REGN?\\s*NUMBER|ROLL\\s*NO|ROLLNO|ROLL\\s*NUMBER|REG\\.?\\s*NO).*")) {
@@ -820,6 +865,17 @@ public class ExcelImportService {
             }
 
             // --- Platform Specific Columns ---
+            if (upper.matches(".*(AT\\s*CODER|ATCODER|\\bAC)[\\s ]*(GLOBAL\\s*|WORLD\\s*)?RANK.*")) {
+                map.put("ATCODER_RANK", c);
+            } else if (upper.matches(".*(CODE\\s*FORCES|CODEFORCES|\\bCF)[\\s ]*(GLOBAL\\s*|WORLD\\s*)?RANK.*")) {
+                map.put("CODEFORCES_RANK", c);
+            } else if (upper.matches(".*(AT\\s*CODER|ATCODER|\\bAC)\\s*(ID|USERNAME|HANDLE).*")) {
+                map.put("ATCODER_ID", c);
+            } else if (upper.matches(".*(CODE\\s*FORCES|CODEFORCES|\\bCF)\\s*(ID|USERNAME|HANDLE).*")) {
+                map.put("CODEFORCES_ID", c);
+            } else if (upper.matches("^(HANDLE|USERNAME|USER NAME)$")) {
+                map.put("PLATFORM_USERNAME", c);
+            }
             // LeetCode
             else if (upper.matches(".*(LEETCODE\\s*ID|LEETCODEID|LEETCODE\\s*USERNAME|^LEETCODE$).*")) {
                 map.put("LEETCODE_ID", c);
@@ -827,7 +883,8 @@ public class ExcelImportService {
                 map.put("CONTEST_RATING", c);
             } else if (upper.matches(".*(CONTEST(S)?\\s*ATTENDED|^CONTESTS$).*")) {
                 map.put("CONTESTS_ATTENDED", c);
-            } else if (upper.matches(".*(GLOBAL\\s*RANK|WORLD\\s*RANK).*")) {
+            } else if (upper.matches(".*(GLOBAL\\s*RANK|WORLD\\s*RANK).*")
+                    || (upper.equals("RANK") && !hasWeeklyMarkers)) {
                 map.put("GLOBAL_RANK", c);
             } else if (upper.matches(".*(ALL\\s*SOLVED|TOTAL\\s*SOLVED|SOLVED\\s*TOTAL|^ALL$|PROBLEMS\\s*SOLVED|^SOLVED$).*") && !hasWeeklyMarkers) {
                 map.put("SOLVED_TOTAL", c);
@@ -874,6 +931,11 @@ public class ExcelImportService {
             // Digri, including legacy workbook headings
             else if (upper.matches(".*(DIGRI\\s*ID|DEGRE\\s*ID|DEGREID|DEGREE\\s*ID).*")) {
                 map.put("DIGRI_ID", c);
+            } else if (upper.matches(".*(ASSESSMENT\\s*NAME|TEST\\s*NAME).*")) {
+                map.put("DIGRI_ASSESSMENT_NAME", c);
+            } else if (upper.matches("^(ASSESSMENT|TEST)\\s*(SCORE|MARKS)$")) {
+                map.put("DIGRI_SCORE", c);
+                map.put("DIGRI_AVG", c);
             } else if (upper.matches(".*(DIGRI\\s*SOLVED|DEGRE\\s*SOLVED|DEGRE.*PROBLEMS).*")) {
                 map.put("DIGRI_SOLVED", c);
             } else if (upper.matches(".*(DIGRI.*(SCORE|AVG|AVERAGE)|DEGRE.*(SCORE|AVG|AVERAGE)).*")) {
@@ -884,20 +946,20 @@ public class ExcelImportService {
             }
 
             // AtCoder
-            else if (upper.matches(".*(ATCODER\\s*ID|ATCODER\\s*USERNAME).*")) {
+            else if (upper.matches(".*(AT\\s*CODER|ATCODER|\\bAC)\\s*(ID|USERNAME|HANDLE).*")) {
                 map.put("ATCODER_ID", c);
-            } else if (upper.matches(".*(ATCODER\\s*RATING).*")) {
+            } else if (upper.matches(".*(AT\\s*CODER|ATCODER|\\bAC)\\s*(CONTEST\\s*)?RATING.*")) {
                 map.put("ATCODER_RATING", c);
-            } else if (upper.matches(".*(ATCODER\\s*SOLVED).*")) {
+            } else if (upper.matches(".*(AT\\s*CODER|ATCODER|\\bAC)\\s*(PROBLEMS\\s*)?SOLVED.*")) {
                 map.put("ATCODER_SOLVED", c);
             }
 
             // Codeforces
-            else if (upper.matches(".*(CODEFORCES\\s*ID|CODEFORCES\\s*USERNAME|CF\\s*HANDLE).*")) {
+            else if (upper.matches(".*(CODE\\s*FORCES|CODEFORCES|\\bCF)\\s*(ID|USERNAME|HANDLE).*")) {
                 map.put("CODEFORCES_ID", c);
-            } else if (upper.matches(".*(CODEFORCES\\s*RATING|CF\\s*RATING).*")) {
+            } else if (upper.matches(".*(CODE\\s*FORCES|CODEFORCES|\\bCF)\\s*(CONTEST\\s*)?RATING.*")) {
                 map.put("CODEFORCES_RATING", c);
-            } else if (upper.matches(".*(CODEFORCES\\s*SOLVED|CF\\s*SOLVED).*")) {
+            } else if (upper.matches(".*(CODE\\s*FORCES|CODEFORCES|\\bCF)\\s*(PROBLEMS\\s*)?SOLVED.*")) {
                 map.put("CODEFORCES_SOLVED", c);
             }
         }
@@ -919,12 +981,14 @@ public class ExcelImportService {
         }
 
         Set<Integer> knownCols = new HashSet<>(colMap.values());
+        Integer assessmentNameColumn = colMap.get("DIGRI_ASSESSMENT_NAME");
 
         // 1. Check for explicit assessment column headers
         for (Cell cell : headerRow) {
             int c = cell.getColumnIndex();
             String val = getCellString(cell).trim().toUpperCase();
             if (val.isEmpty()) continue;
+            if (assessmentNameColumn != null && assessmentNameColumn == c) continue;
 
             if (val.matches(".*(ASSESSMENT|ASSMT|TEST|EXAM|LAB|TASK|CHALLENGE|MARKS)\\s*\\d*.*")
                     || val.matches("^[AT]\\s*\\d+$")) {
@@ -953,8 +1017,13 @@ public class ExcelImportService {
 
     private String detectPlatformForSheet(String sheetName, Map<String, Integer> colMap) {
         String sn = sheetName.toLowerCase(Locale.ROOT);
-        if (sn.contains("leetcode") || colMap.containsKey("LEETCODE_ID") || colMap.containsKey("CONTEST_RATING") || colMap.containsKey("GLOBAL_RANK")) {
-            return "LeetCode";
+        if (sn.contains("atcoder") || colMap.containsKey("ATCODER_RANK") || colMap.containsKey("ATCODER_RATING")
+                || colMap.containsKey("ATCODER_ID") || colMap.containsKey("ATCODER_SOLVED")) {
+            return "AtCoder";
+        }
+        if (sn.contains("codeforces") || colMap.containsKey("CODEFORCES_RANK") || colMap.containsKey("CODEFORCES_RATING")
+                || colMap.containsKey("CODEFORCES_ID") || colMap.containsKey("CODEFORCES_SOLVED")) {
+            return "Codeforces";
         }
         if (sn.contains("digri") || sn.contains("degre") || sn.contains("degree")
                 || colMap.containsKey("DIGRI_AVG") || colMap.containsKey("DIGRI_ID") || colMap.containsKey("DIGRI_SCORE")) {
@@ -969,10 +1038,10 @@ public class ExcelImportService {
                 || colMap.containsKey("DC") || colMap.containsKey("DT")) {
             return "SkillRack";
         }
-        if (sn.contains("atcoder") || colMap.containsKey("ATCODER_RATING")
-                || colMap.containsKey("ATCODER_ID") || colMap.containsKey("ATCODER_SOLVED")) return "AtCoder";
-        if (sn.contains("codeforces") || colMap.containsKey("CODEFORCES_RATING")
-                || colMap.containsKey("CODEFORCES_ID") || colMap.containsKey("CODEFORCES_SOLVED")) return "Codeforces";
+        if (sn.contains("leetcode") || colMap.containsKey("LEETCODE_ID")
+                || colMap.containsKey("CONTEST_RATING") || colMap.containsKey("GLOBAL_RANK")) {
+            return "LeetCode";
+        }
         return "Unknown";
     }
 
@@ -1109,10 +1178,14 @@ public class ExcelImportService {
         try {
             if (cell.getCellType() == CellType.NUMERIC) {
                 return (int) Math.round(cell.getNumericCellValue());
-            } else if (cell.getCellType() == CellType.STRING) {
-                String s = cell.getStringCellValue().replaceAll("[^0-9.-]", "").trim();
-                return s.isEmpty() ? fallback : (int) Math.round(Double.parseDouble(s));
             }
+            String raw = getCellString(cell);
+            if (raw == null || raw.isBlank()) return fallback;
+            String s = raw.replaceAll("[^0-9.-]", "").trim();
+            if (s.isEmpty() || "-".equals(s) || ".".equals(s) || "-.".equals(s)) {
+                return fallback;
+            }
+            return (int) Math.round(Double.parseDouble(s));
         } catch (Exception ignored) {}
         return fallback;
     }
@@ -1124,12 +1197,31 @@ public class ExcelImportService {
         try {
             if (cell.getCellType() == CellType.NUMERIC) {
                 return (long) Math.round(cell.getNumericCellValue());
-            } else if (cell.getCellType() == CellType.STRING) {
-                String s = cell.getStringCellValue().replaceAll("[^0-9.-]", "").trim();
-                return s.isEmpty() ? fallback : (long) Math.round(Double.parseDouble(s));
             }
+            String raw = getCellString(cell);
+            if (raw == null || raw.isBlank()) return fallback;
+            String s = raw.replaceAll("[^0-9.-]", "").trim();
+            if (s.isEmpty() || "-".equals(s) || ".".equals(s) || "-.".equals(s)) {
+                return fallback;
+            }
+            return (long) Math.round(Double.parseDouble(s));
         } catch (Exception ignored) {}
         return fallback;
+    }
+
+    private Long getPositiveLongValue(Row row, Integer colIndex, Long fallback) {
+        Long value = getLongValue(row, colIndex, fallback);
+        return value != null && value > 0 ? value : fallback;
+    }
+
+    private Integer firstColumn(Map<String, Integer> columns, String... keys) {
+        for (String key : keys) {
+            Integer column = columns.get(key);
+            if (column != null) {
+                return column;
+            }
+        }
+        return null;
     }
 
     private BigDecimal getBigDecimalValue(Row row, Integer colIndex, BigDecimal fallback) {
@@ -1139,10 +1231,14 @@ public class ExcelImportService {
         try {
             if (cell.getCellType() == CellType.NUMERIC) {
                 return BigDecimal.valueOf(cell.getNumericCellValue());
-            } else if (cell.getCellType() == CellType.STRING) {
-                String s = cell.getStringCellValue().replaceAll("[^0-9.-]", "").trim();
-                return s.isEmpty() ? fallback : new BigDecimal(s);
             }
+            String raw = getCellString(cell);
+            if (raw == null || raw.isBlank()) return fallback;
+            String s = raw.replaceAll("[^0-9.-]", "").trim();
+            if (s.isEmpty() || "-".equals(s) || ".".equals(s) || "-.".equals(s)) {
+                return fallback;
+            }
+            return new BigDecimal(s);
         } catch (Exception ignored) {}
         return fallback;
     }
