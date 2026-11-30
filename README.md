@@ -51,7 +51,7 @@ CREATE DATABASE sece_leaderboard;
 ```bash
 cd backend
 ```
-2. Configure credentials in `backend/src/main/resources/application.properties` or pass via environment variables (`DB_USER`, `DB_PASSWORD`, `DB_NAME`).
+2. Copy `backend/.env.example` to `.env` (or `backend/.env`) and configure required environment variables (`DB_PASSWORD`, `ADMIN_PASSWORD`, `JWT_SECRET`, plus optional `DB_USER`, `DB_NAME`, `ADMIN_USERNAME`).
 3. Run with Maven or your IDE (IntelliJ / WebStorm with JDK 17/21/25):
 ```bash
 mvn spring-boot:run
@@ -91,8 +91,8 @@ The web application will open at `http://localhost:3000` (or `http://localhost:5
   - 🌟 **Composite Rank**: Integrated college ranking score.
 - **Top 3 Hall of Fame Podium**: 3D glassmorphic gold/silver/bronze cards with celebratory confetti.
 - **Smart TV Kiosk Broadcast Mode**: Auto-rotating slideshow display designed for laboratory monitors.
-- **Excel Ingestion (Apache POI)**: Uploads `Batch (2024-2028) PGP Report.xlsx` and synchronizes all records in PostgreSQL.
-- **Admin PIN Protection**: Passkey (`sece2026`) for report uploads and student record modifications.
+- **Excel Ingestion (Apache POI)**: Uploads single or multi-platform weekly workbooks and synchronizes records in PostgreSQL.
+- **JWT Admin Authentication**: Protected upload and student management endpoints configured via `ADMIN_USERNAME`, `ADMIN_PASSWORD`, and `JWT_SECRET` in `.env` (see `backend/.env.example`).
 
 ---
 

@@ -12,6 +12,7 @@ import com.sece.leaderboard.entity.TrackingWeek;
 import com.sece.leaderboard.entity.WeeklyPlatformPerformance;
 import com.sece.leaderboard.exception.BatchUploadException;
 import com.sece.leaderboard.repository.*;
+import com.sece.leaderboard.util.AcademicCohortUtils;
 import org.springframework.transaction.interceptor.TransactionAspectSupport;
 import org.apache.poi.ss.usermodel.*;
 import org.slf4j.Logger;
@@ -28,7 +29,6 @@ import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.*;
-import java.util.regex.Pattern;
 
 @Service
 public class ExcelImportService {
@@ -85,31 +85,15 @@ public class ExcelImportService {
     }
 
     @Transactional
-    public UploadResponseDto importExcelFile(InputStream inputStream) {
-        return importExcelFile(inputStream, LocalDate.now(), Set.of());
-    }
-
-    @Transactional
     public UploadResponseDto importExcelFile(InputStream inputStream, LocalDate weekDate) {
-        return importExcelFile(inputStream, weekDate, Set.of());
-    }
-
-    @Transactional
-    public UploadResponseDto importExcelFile(InputStream inputStream, LocalDate weekDate, Set<String> includedSheetNames) {
-        return importExcelFile(inputStream, weekDate, includedSheetNames, true);
-    }
-
-    @Transactional
-    public UploadResponseDto importExcelFile(InputStream inputStream, LocalDate weekDate,
-                                             Set<String> includedSheetNames, boolean replaceExistingWeekData) {
-        return importWorkbook(inputStream, weekDate, includedSheetNames, replaceExistingWeekData);
+        return importWorkbook(inputStream, weekDate, Set.of(), true, null, null);
     }
 
     @Transactional
     public UploadResponseDto importSeedWorkbook(InputStream inputStream, LocalDate weekDate,
                                                 Set<String> includedSheetNames, boolean replaceExistingWeekData,
                                                 ExcelSeedContext seedContext) {
-        return importWorkbook(inputStream, weekDate, includedSheetNames, replaceExistingWeekData, seedContext);
+        return importWorkbook(inputStream, weekDate, includedSheetNames, replaceExistingWeekData, seedContext, null);
     }
 
     @Transactional
@@ -216,19 +200,6 @@ public class ExcelImportService {
         }
 
         return new BatchUploadResponseDto(weekDate.toString(), attemptedFiles, results, archiveRollover);
-    }
-
-    private UploadResponseDto importWorkbook(InputStream inputStream, LocalDate weekDate,
-                                             Set<String> includedSheetNames, boolean replaceExistingWeekData) {
-        return importWorkbook(inputStream, weekDate, includedSheetNames, replaceExistingWeekData, null);
-    }
-
-    private UploadResponseDto importWorkbook(InputStream inputStream, LocalDate weekDate,
-                                             Set<String> includedSheetNames, boolean replaceExistingWeekData,
-                                             ExcelSeedContext seedContext) {
-        return importWorkbook(
-                inputStream, weekDate, includedSheetNames, replaceExistingWeekData, seedContext, null
-        );
     }
 
     private UploadResponseDto importWorkbook(InputStream inputStream, LocalDate weekDate,
@@ -531,12 +502,6 @@ public class ExcelImportService {
         return assessment;
     }
 
-    private void validateDigriMark(BigDecimal mark) {
-        if (mark.compareTo(BigDecimal.ZERO) < 0 || mark.compareTo(BigDecimal.valueOf(100)) > 0) {
-            throw new IllegalArgumentException("Digri assessment marks must be between 0 and 100.");
-        }
-    }
-
     /**
      * Isolated Platform Performance update logic.
      * Keeps each imported platform's weekly record separate from other platforms.
@@ -619,7 +584,7 @@ public class ExcelImportService {
                 if (mark == null) {
                     continue;
                 }
-                validateDigriMark(mark);
+                WeekTrackingService.validateDigriMark(mark);
                 String assessmentName = getCellString(headerRow.getCell(colIdx)).trim();
                 if (rowAssessmentName != null && !rowAssessmentName.isBlank()) {
                     assessmentName = rowAssessmentName.trim();
@@ -641,7 +606,7 @@ public class ExcelImportService {
                 directMark = getBigDecimalValue(row, colMap.get("WEEKLY_SCORE"), null);
             }
             if (count == 0 && directMark != null) {
-                validateDigriMark(directMark);
+                WeekTrackingService.validateDigriMark(directMark);
                 assessmentRepository.save(newAssessment(
                         student, platform, trackingWeek,
                         rowAssessmentName == null || rowAssessmentName.isBlank() ? testName : rowAssessmentName.trim(),
@@ -675,81 +640,71 @@ public class ExcelImportService {
             }
         }
 
-        // --- E. ATCODER PLATFORM ---
+        // --- E. ATCODER & CODEFORCES PLATFORMS ---
         if ("AtCoder".equalsIgnoreCase(sheetPlatform) || colMap.containsKey("ATCODER_RATING") || colMap.containsKey("ATCODER_ID")
                 || colMap.containsKey("ATCODER_RANK") || colMap.containsKey("ATCODER_SOLVED")) {
-            CodingPlatform platform = getOrCreatePlatform("AtCoder", seedContext);
-
-            String acUsername = getCleanStringValue(row, colMap.get("ATCODER_ID"));
-            String genericUsername = getCleanStringValue(row, colMap.get("PLATFORM_USERNAME"));
-            if ((acUsername == null || acUsername.isBlank()) && genericUsername != null) {
-                acUsername = genericUsername;
-            }
-            if (acUsername != null && !acUsername.isBlank()) {
-                savePlatformAccount(student, platform, acUsername.trim(), seedContext);
-            }
-
-            PlatformPerformance perf = new PlatformPerformance(student, platform);
-
-            BigDecimal rating = getBigDecimalValue(
-                    row, firstColumn(colMap, "ATCODER_RATING", "CONTEST_RATING"), null
+            upsertCompetitivePlatformPerformance(
+                    student, row, colMap, "AtCoder", "ATCODER_", trackingWeek, seedContext, weeklyPerformanceCache
             );
-            Integer solved = getIntValue(
-                    row, firstColumn(colMap, "ATCODER_SOLVED", "SOLVED_TOTAL"), null
-            );
-            Long globalRank = getPositiveLongValue(
-                    row, firstColumn(colMap, "ATCODER_RANK", "GLOBAL_RANK"), null
-            );
-            if (rating != null) {
-                perf.setRating(rating);
-                perf.setContestRating(rating);
-            }
-            if (solved != null) perf.setProblemsSolved(solved);
-            if (globalRank != null) perf.setGlobalRank(globalRank);
-
-            perf.setUpdatedAt(ZonedDateTime.now());
-            weekTrackingService.saveWeeklyPerformance(trackingWeek, student, platform, perf, weeklyPerformanceCache);
             updated = true;
         }
 
-        // --- F. CODEFORCES PLATFORM ---
         if ("Codeforces".equalsIgnoreCase(sheetPlatform) || colMap.containsKey("CODEFORCES_RATING") || colMap.containsKey("CODEFORCES_ID")
                 || colMap.containsKey("CODEFORCES_RANK") || colMap.containsKey("CODEFORCES_SOLVED")) {
-            CodingPlatform platform = getOrCreatePlatform("Codeforces", seedContext);
-
-            String cfUsername = getCleanStringValue(row, colMap.get("CODEFORCES_ID"));
-            String genericUsername = getCleanStringValue(row, colMap.get("PLATFORM_USERNAME"));
-            if ((cfUsername == null || cfUsername.isBlank()) && genericUsername != null) {
-                cfUsername = genericUsername;
-            }
-            if (cfUsername != null && !cfUsername.isBlank()) {
-                savePlatformAccount(student, platform, cfUsername.trim(), seedContext);
-            }
-
-            PlatformPerformance perf = new PlatformPerformance(student, platform);
-
-            BigDecimal rating = getBigDecimalValue(
-                    row, firstColumn(colMap, "CODEFORCES_RATING", "CONTEST_RATING"), null
+            upsertCompetitivePlatformPerformance(
+                    student, row, colMap, "Codeforces", "CODEFORCES_", trackingWeek, seedContext, weeklyPerformanceCache
             );
-            Integer solved = getIntValue(
-                    row, firstColumn(colMap, "CODEFORCES_SOLVED", "SOLVED_TOTAL"), null
-            );
-            Long globalRank = getPositiveLongValue(
-                    row, firstColumn(colMap, "CODEFORCES_RANK", "GLOBAL_RANK"), null
-            );
-            if (rating != null) {
-                perf.setRating(rating);
-                perf.setContestRating(rating);
-            }
-            if (solved != null) perf.setProblemsSolved(solved);
-            if (globalRank != null) perf.setGlobalRank(globalRank);
-
-            perf.setUpdatedAt(ZonedDateTime.now());
-            weekTrackingService.saveWeeklyPerformance(trackingWeek, student, platform, perf, weeklyPerformanceCache);
             updated = true;
         }
 
         return updated;
+    }
+
+    private void upsertCompetitivePlatformPerformance(
+            Student student,
+            Row row,
+            Map<String, Integer> colMap,
+            String platformName,
+            String keyPrefix,
+            TrackingWeek trackingWeek,
+            ExcelSeedContext seedContext,
+            Map<WeekTrackingService.WeeklyPerformanceKey, WeeklyPlatformPerformance> weeklyPerformanceCache
+    ) {
+        CodingPlatform platform = getOrCreatePlatform(platformName, seedContext);
+
+        String handle = getCleanStringValue(row, colMap.get(keyPrefix + "ID"));
+        String genericUsername = getCleanStringValue(row, colMap.get("PLATFORM_USERNAME"));
+        if ((handle == null || handle.isBlank()) && genericUsername != null) {
+            handle = genericUsername;
+        }
+        if (handle != null && !handle.isBlank()) {
+            savePlatformAccount(student, platform, handle.trim(), seedContext);
+        }
+
+        PlatformPerformance perf = new PlatformPerformance(student, platform);
+
+        BigDecimal rating = getBigDecimalValue(
+                row, firstColumn(colMap, keyPrefix + "RATING", "CONTEST_RATING"), null
+        );
+        Integer solved = getIntValue(
+                row, firstColumn(colMap, keyPrefix + "SOLVED", "SOLVED_TOTAL"), null
+        );
+        Long globalRank = getPositiveLongValue(
+                row, firstColumn(colMap, keyPrefix + "RANK", "GLOBAL_RANK"), null
+        );
+        if (rating != null) {
+            perf.setRating(rating);
+            perf.setContestRating(rating);
+        }
+        if (solved != null) {
+            perf.setProblemsSolved(solved);
+        }
+        if (globalRank != null) {
+            perf.setGlobalRank(globalRank);
+        }
+
+        perf.setUpdatedAt(ZonedDateTime.now());
+        weekTrackingService.saveWeeklyPerformance(trackingWeek, student, platform, perf, weeklyPerformanceCache);
     }
 
     private void savePlatformAccount(Student student, CodingPlatform platform, String username,
@@ -884,30 +839,16 @@ public class ExcelImportService {
                 map.put("LEETCODE_ID", c);
             } else if (upper.matches(".*(CONTEST\\s*RATING|^RATING$).*")) {
                 map.put("CONTEST_RATING", c);
-            } else if (upper.matches(".*(CONTEST(S)?\\s*ATTENDED|^CONTESTS$).*")) {
-                map.put("CONTESTS_ATTENDED", c);
             } else if (upper.matches(".*(GLOBAL\\s*RANK|WORLD\\s*RANK).*")
                     || (upper.equals("RANK") && !hasWeeklyMarkers)) {
                 map.put("GLOBAL_RANK", c);
             } else if (upper.matches(".*(ALL\\s*SOLVED|TOTAL\\s*SOLVED|SOLVED\\s*TOTAL|^ALL$|PROBLEMS\\s*SOLVED|^SOLVED$).*") && !hasWeeklyMarkers) {
                 map.put("SOLVED_TOTAL", c);
-            } else if (upper.equals("EASY")) {
-                map.put("SOLVED_EASY", c);
-            } else if (upper.equals("MEDIUM")) {
-                map.put("SOLVED_MEDIUM", c);
-            } else if (upper.equals("HARD")) {
-                map.put("SOLVED_HARD", c);
             }
 
             // SkillRack (PGP)
             else if (!hasWeeklyMarkers && upper.matches(".*(PROGRAMS\\s*SOLVED|^PROGRAMS$).*")) {
                 map.put("PROGRAMS_SOLVED", c);
-            } else if (!hasWeeklyMarkers && upper.matches(".*(CODE\\s*TESTS|^TESTS$).*")) {
-                map.put("CODE_TESTS", c);
-            } else if (!hasWeeklyMarkers && upper.matches(".*(CODE\\s*TRACKS|^TRACKS$).*")) {
-                map.put("CODE_TRACKS", c);
-            } else if (!hasWeeklyMarkers && upper.matches(".*(CODE\\s*TUTOR|^TUTOR$).*")) {
-                map.put("CODE_TUTOR", c);
             } else if (upper.equals("DC") || upper.contains("DAILY CHALLENGE")) {
                 map.put("DC", c);
             } else if (upper.equals("DT") || upper.contains("DAILY TEST")) {
@@ -949,18 +890,14 @@ public class ExcelImportService {
             }
 
             // AtCoder
-            else if (upper.matches(".*(AT\\s*CODER|ATCODER|\\bAC)\\s*(ID|USERNAME|HANDLE).*")) {
-                map.put("ATCODER_ID", c);
-            } else if (upper.matches(".*(AT\\s*CODER|ATCODER|\\bAC)\\s*(CONTEST\\s*)?RATING.*")) {
+            else if (upper.matches(".*(AT\\s*CODER|ATCODER|\\bAC)\\s*(CONTEST\\s*)?RATING.*")) {
                 map.put("ATCODER_RATING", c);
             } else if (upper.matches(".*(AT\\s*CODER|ATCODER|\\bAC)\\s*(PROBLEMS\\s*)?SOLVED.*")) {
                 map.put("ATCODER_SOLVED", c);
             }
 
             // Codeforces
-            else if (upper.matches(".*(CODE\\s*FORCES|CODEFORCES|\\bCF)\\s*(ID|USERNAME|HANDLE).*")) {
-                map.put("CODEFORCES_ID", c);
-            } else if (upper.matches(".*(CODE\\s*FORCES|CODEFORCES|\\bCF)\\s*(CONTEST\\s*)?RATING.*")) {
+            else if (upper.matches(".*(CODE\\s*FORCES|CODEFORCES|\\bCF)\\s*(CONTEST\\s*)?RATING.*")) {
                 map.put("CODEFORCES_RATING", c);
             } else if (upper.matches(".*(CODE\\s*FORCES|CODEFORCES|\\bCF)\\s*(PROBLEMS\\s*)?SOLVED.*")) {
                 map.put("CODEFORCES_SOLVED", c);
@@ -1074,33 +1011,11 @@ public class ExcelImportService {
     }
 
     private int determineAcademicYear(Integer explicitYear, String batch, String sheetName) {
-        if (explicitYear != null && explicitYear >= 1 && explicitYear <= 4) {
-            return explicitYear;
-        }
-        String combined = ((batch != null ? batch : "") + " " + (sheetName != null ? sheetName : "")).toLowerCase();
-        if (combined.contains("2023-2027") || combined.contains("23-27") || combined.contains("iv year") || combined.contains("final year")) {
-            return 4;
-        }
-        if (combined.contains("2024-2028") || combined.contains("24-28") || combined.contains("iii year") || combined.contains("pre-final")) {
-            return 3;
-        }
-        if (combined.contains("2025-2029") || combined.contains("25-29") || combined.contains("ii year") || combined.contains("second year")) {
-            return 2;
-        }
-        if (combined.contains("2026-2030") || combined.contains("26-30") || combined.contains("i year") || combined.contains("first year")) {
-            return 1;
-        }
-        return 3; // sensible default
+        return AcademicCohortUtils.inferAcademicYear(explicitYear, batch, sheetName);
     }
 
     private String inferBatchFromSheet(String sheetName) {
-        if (sheetName == null) return "2024-2028";
-        String s = sheetName.toLowerCase();
-        if (s.contains("23-27") || s.contains("2023")) return "2023-2027";
-        if (s.contains("24-28") || s.contains("2024")) return "2024-2028";
-        if (s.contains("25-29") || s.contains("2025")) return "2025-2029";
-        if (s.contains("26-30") || s.contains("2026")) return "2026-2030";
-        return "2024-2028";
+        return AcademicCohortUtils.inferBatchFromSheetName(sheetName);
     }
 
     private String normalizeDepartment(String dept) {

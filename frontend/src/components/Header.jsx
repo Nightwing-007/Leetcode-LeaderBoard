@@ -14,7 +14,6 @@ export function Header({
   onOpenUpload,
   onToggleTvMode,
   darkMode,
-  setDarkMode,
   theme,
   setTheme,
   totalCoders

@@ -8,5 +8,9 @@ backend/.env
 !.env.example
 .DS_Store
 *.log
+*.dump
+.idea/
+frontend/.idea/
+.playwright-mcp/
 /Platform scores/
 

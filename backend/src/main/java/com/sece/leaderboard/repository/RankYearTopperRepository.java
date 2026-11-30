@@ -11,6 +11,4 @@ import org.springframework.stereotype.Repository;
 public interface RankYearTopperRepository extends JpaRepository<RankYearTopper, Long>, JpaSpecificationExecutor<RankYearTopper> {
 
     Page<RankYearTopper> findByAcademicYear(Integer academicYear, Pageable pageable);
-
-    Page<RankYearTopper> findByAcademicYearAndDepartmentIgnoreCase(Integer academicYear, String department, Pageable pageable);
 }

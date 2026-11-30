@@ -13,13 +13,6 @@ public interface StudentRepository extends JpaRepository<Student, Long> {
 
     Optional<Student> findByRegisterNumberIgnoreCase(String registerNumber);
 
-    boolean existsByRegisterNumberIgnoreCase(String registerNumber);
-
     @Query("SELECT DISTINCT s.department FROM Student s ORDER BY s.department")
     List<String> findDistinctDepartments();
-
-    @Query("SELECT DISTINCT s.batch FROM Student s ORDER BY s.batch")
-    List<String> findDistinctBatches();
-
-    long countByDepartment(String department);
 }

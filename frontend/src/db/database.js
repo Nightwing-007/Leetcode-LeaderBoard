@@ -73,26 +73,6 @@ export async function dbReplaceAllStudents(studentsArray) {
 }
 
 /**
- * Upserts array of students into the single DB.
- */
-export async function dbUpsertStudents(studentsArray) {
-  const db = await initDatabase();
-  return new Promise((resolve, reject) => {
-    const tx = db.transaction(STORE_NAME, 'readwrite');
-    const store = tx.objectStore(STORE_NAME);
-
-    (studentsArray || []).forEach(student => {
-      if (!student) return;
-      const roll = String(student.rollNo || student.registerNumber || student.id || `SECE_${Math.random().toString(36).substring(2, 9)}`).trim().toUpperCase();
-      store.put({ ...student, rollNo: roll });
-    });
-
-    tx.oncomplete = () => resolve(true);
-    tx.onerror = () => reject(tx.error);
-  });
-}
-
-/**
  * Insert or update a single student record in the DB.
  */
 export async function dbSaveStudent(student) {

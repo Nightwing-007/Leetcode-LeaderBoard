@@ -63,10 +63,6 @@ public class JwtUtil {
         return extractAllClaims(token).getSubject();
     }
 
-    public Date extractExpiration(String token) {
-        return extractAllClaims(token).getExpiration();
-    }
-
     public long getExpirationMs() {
         return expirationMs;
     }

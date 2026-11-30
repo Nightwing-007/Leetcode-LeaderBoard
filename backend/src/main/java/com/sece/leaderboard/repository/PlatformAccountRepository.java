@@ -12,5 +12,4 @@ public interface PlatformAccountRepository extends JpaRepository<PlatformAccount
     List<PlatformAccount> findByStudentId(Long studentId);
     List<PlatformAccount> findByStudentIdIn(java.util.Collection<Long> studentIds);
     Optional<PlatformAccount> findByStudentIdAndPlatformId(Long studentId, Integer platformId);
-    Optional<PlatformAccount> findByPlatformIdAndPlatformUsernameIgnoreCase(Integer platformId, String platformUsername);
 }

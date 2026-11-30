@@ -4,7 +4,7 @@ import confetti from 'canvas-confetti';
 import { COLLEGE_DEPARTMENTS, COLLEGE_BATCHES, calculateCompositeScore } from '../data/sampleData';
 import { aggregateDepartmentStrength } from '../utils/analyticsAggregator';
 
-export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) {
+export function TvModeSlideshow({ students = [], onCloseTvMode }) {
   const [activeSlide, setActiveSlide] = useState(0);
   const [isPlaying, setIsPlaying] = useState(true);
   const [progress, setProgress] = useState(0);

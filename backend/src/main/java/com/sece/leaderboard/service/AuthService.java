@@ -42,8 +42,4 @@ public class AuthService {
 
         return new LoginResponse(token, "Bearer", username, expiresInSeconds);
     }
-
-    public boolean validateToken(String token) {
-        return jwtUtil.validateToken(token);
-    }
 }

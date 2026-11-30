@@ -95,17 +95,6 @@ export async function fetchLeaderboard(viewType = 'college', filters = {}) {
 }
 
 /**
- * Fetch top 3 podium performers.
- */
-export async function fetchPodium(viewType = 'overall', filters = {}) {
-  const { dept = 'All', batch = 'All' } = filters;
-  const params = new URLSearchParams({ type: viewType, dept, batch });
-  const res = await fetch(`${API_BASE_URL}/leaderboard/podium?${params.toString()}`);
-  if (!res.ok) throw new Error(`Failed to fetch podium: ${res.statusText}`);
-  return await res.json();
-}
-
-/**
  * Fetch V2 Dashboard Statistics including active platforms, highest overall score,
  * and department-wise average composite scores.
  */
@@ -118,16 +107,6 @@ export async function fetchDashboardStatistics() {
   // Fallback to /analytics/summary
   const res = await fetch(`${API_BASE_URL}/analytics/summary`);
   if (!res.ok) throw new Error(`Failed to fetch dashboard statistics: ${res.statusText}`);
-  return await res.json();
-}
-
-export async function fetchAnalyticsSummary() {
-  return await fetchDashboardStatistics();
-}
-
-export async function fetchDepartmentComparisons() {
-  const res = await fetch(`${API_BASE_URL}/analytics/department-comparison`);
-  if (!res.ok) throw new Error(`Failed to fetch department comparisons: ${res.statusText}`);
   return await res.json();
 }
 
@@ -191,25 +170,6 @@ export async function loginAdmin(username, password) {
 function getAuthHeaders(token) {
   const activeToken = token || getAdminToken();
   return activeToken ? { 'Authorization': `Bearer ${activeToken}` } : {};
-}
-
-export async function uploadExcelToBackend(file, token) {
-  const formData = new FormData();
-  formData.append('file', file);
-
-  const res = await fetch(`${API_BASE_URL}/admin/upload-excel`, {
-    method: 'POST',
-    headers: {
-      ...getAuthHeaders(token)
-    },
-    body: formData
-  });
-
-  if (!res.ok) {
-    const errData = await res.json().catch(() => ({}));
-    throw new Error(errData.message || errData.error || `Upload failed (${res.status})`);
-  }
-  return await res.json();
 }
 
 export async function uploadExcelBatchToBackend(files, weekId, platforms, token) {
@@ -277,20 +237,6 @@ export async function clearAllDataFromBackend(token) {
   if (!res.ok) {
     const errData = await res.json().catch(() => ({}));
     throw new Error(errData.message || errData.error || `Clear data failed (${res.status})`);
-  }
-  return await res.json();
-}
-
-export async function triggerLeetCodeSyncBackend(token) {
-  const res = await fetch(`${API_BASE_URL}/admin/sync-leetcode`, {
-    method: 'POST',
-    headers: {
-      ...getAuthHeaders(token)
-    }
-  });
-  if (!res.ok) {
-    const errData = await res.json().catch(() => ({}));
-    throw new Error(errData.message || errData.error || `Sync trigger failed (${res.status})`);
   }
   return await res.json();
 }

@@ -3,7 +3,7 @@ import { Crown, Trophy, Sparkles } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { calculateCompositeScore } from '../data/sampleData';
 
-export function Podium({ top3, activeTab = 'leetcode', onSelectStudent, soundEnabled }) {
+export function Podium({ top3, activeTab = 'leetcode', onSelectStudent }) {
   if (!top3 || top3.length < 3) return null;
 
   const [first, second, third] = top3;

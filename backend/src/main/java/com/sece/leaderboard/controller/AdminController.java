@@ -20,9 +20,9 @@ import com.sece.leaderboard.repository.StudentRepository;
 import com.sece.leaderboard.repository.TrackingWeekRepository;
 import com.sece.leaderboard.repository.WeeklyPlatformPerformanceRepository;
 import com.sece.leaderboard.service.ExcelImportService;
-import com.sece.leaderboard.service.LeaderboardService;
 import com.sece.leaderboard.service.LeetCodeSyncService;
 import com.sece.leaderboard.service.WeekTrackingService;
+import com.sece.leaderboard.util.AcademicCohortUtils;
 import jakarta.validation.Valid;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -123,7 +123,7 @@ public class AdminController {
     @PostMapping("/students")
     public ResponseEntity<Map<String, Object>> saveOrUpdateStudent(@Valid @RequestBody StudentSaveRequest request) {
         String regNo = request.getRollNo().trim().toUpperCase();
-        Integer inferredYear = LeaderboardService.inferAcademicYearFromBatch(request.getBatch());
+        Integer inferredYear = AcademicCohortUtils.inferAcademicYearFromBatch(request.getBatch());
         int academicYear = (request.getAcademicYear() != null && request.getAcademicYear() >= 1 && request.getAcademicYear() <= 4)
                 ? request.getAcademicYear()
                 : (inferredYear != null ? inferredYear : 3);
@@ -228,11 +228,7 @@ public class AdminController {
 
         // Update Digri platform performance, weekly row, and active-week assessment if provided
         if (hasText(request.getDigriId()) || request.getDigriScore() != null || request.getDigriSolved() != null) {
-            if (request.getDigriScore() != null
-                    && (request.getDigriScore().compareTo(BigDecimal.ZERO) < 0
-                    || request.getDigriScore().compareTo(BigDecimal.valueOf(100)) > 0)) {
-                throw new IllegalArgumentException("Digri assessment marks must be between 0 and 100.");
-            }
+            WeekTrackingService.validateDigriMark(request.getDigriScore());
             CodingPlatform digriPlatform = getOrCreatePlatform("Digri", 20.00);
             upsertPlatformAccount(student, digriPlatform, request.getDigriId());
 

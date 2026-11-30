@@ -13,6 +13,4 @@ public interface RankCollegeTopperRepository extends JpaRepository<RankCollegeTo
     Page<RankCollegeTopper> findByDepartmentIgnoreCase(String department, Pageable pageable);
 
     Page<RankCollegeTopper> findByAcademicYear(Integer academicYear, Pageable pageable);
-
-    Page<RankCollegeTopper> findByDepartmentIgnoreCaseAndAcademicYear(String department, Integer academicYear, Pageable pageable);
 }

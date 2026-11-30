@@ -36,7 +36,6 @@ class LeaderboardPaginationTest {
     @Mock private RankClassTopperRepository rankClassTopperRepository;
     @Mock private StudentOverallScoreRepository studentOverallScoreRepository;
     @Mock private StudentRepository studentRepository;
-    @Mock private CodingPlatformRepository codingPlatformRepository;
     @Mock private PlatformPerformanceRepository platformPerformanceRepository;
     @Mock private PlatformAccountRepository platformAccountRepository;
     @Mock private AssessmentRepository assessmentRepository;
@@ -53,7 +52,6 @@ class LeaderboardPaginationTest {
                 rankClassTopperRepository,
                 studentOverallScoreRepository,
                 studentRepository,
-                codingPlatformRepository,
                 platformPerformanceRepository,
                 platformAccountRepository,
                 assessmentRepository

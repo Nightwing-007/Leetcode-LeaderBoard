@@ -225,6 +225,12 @@ public class WeekTrackingService {
         });
     }
 
+    public static void validateDigriMark(BigDecimal mark) {
+        if (mark != null && (mark.compareTo(ZERO) < 0 || mark.compareTo(HUNDRED) > 0)) {
+            throw new IllegalArgumentException("Digri assessment marks must be between 0 and 100.");
+        }
+    }
+
     private BigDecimal normalizeScore(CodingPlatform platform, PlatformPerformance performance) {
         String platformName = platform.getPlatformName().trim().toUpperCase();
         if (platformName.equals("DIGRI")) {
@@ -232,9 +238,7 @@ public class WeekTrackingService {
             if (mark == null) {
                 return null;
             }
-            if (mark.compareTo(ZERO) < 0 || mark.compareTo(HUNDRED) > 0) {
-                throw new IllegalArgumentException("Digri assessment marks must be between 0 and 100.");
-            }
+            validateDigriMark(mark);
             return mark;
         }
 

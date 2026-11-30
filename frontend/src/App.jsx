@@ -38,8 +38,7 @@ function Dashboard({
   handleLogout,
   theme,
   setTheme,
-  darkMode,
-  setDarkMode
+  darkMode
 }) {
   const [students, setStudents] = useState([]);
   const [allCollegeStudents, setAllCollegeStudents] = useState([]);
@@ -48,7 +47,6 @@ function Dashboard({
   const [dashboardStats, setDashboardStats] = useState(null);
 
   const [tvMode, setTvMode] = useState(false);
-  const [soundEnabled] = useState(true);
 
   // Filters state
   const [selectedDept, setSelectedDept] = useState('All');
@@ -369,7 +367,6 @@ function Dashboard({
         theme={theme}
         setTheme={setTheme}
         darkMode={darkMode}
-        setDarkMode={setDarkMode}
         totalCoders={dashboardStats?.totalStudents ?? fullStudentsList.length}
       />
 
@@ -414,7 +411,6 @@ function Dashboard({
           top3={top3Rankers}
           activeTab={activeTab}
           onSelectStudent={(st) => setSelectedStudent(st)}
-          soundEnabled={soundEnabled}
         />
 
         {/* Multi-Tab Filterable Table */}
@@ -465,7 +461,6 @@ function Dashboard({
         <TvModeSlideshow
           students={fullStudentsList}
           onCloseTvMode={() => setTvMode(false)}
-          soundEnabled={soundEnabled}
         />
       )}
 
@@ -474,7 +469,6 @@ function Dashboard({
         isOpen={isUploadOpen}
         onClose={() => setIsUploadOpen(false)}
         onUploadSuccess={handleUploadSuccess}
-        currentStudents={students}
       />
 
       {/* Data Add / Edit Record Modal */}
@@ -551,7 +545,6 @@ export default function App() {
   });
 
   const darkMode = theme === 'dark';
-  const setDarkMode = (val) => setTheme(val ? 'dark' : 'classic');
 
   // Sync theme HTML attribute
   useEffect(() => {
@@ -585,7 +578,6 @@ export default function App() {
               theme={theme}
               setTheme={setTheme}
               darkMode={darkMode}
-              setDarkMode={setDarkMode}
             />
           }
         />

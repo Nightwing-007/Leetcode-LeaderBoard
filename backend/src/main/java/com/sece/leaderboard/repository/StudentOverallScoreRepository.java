@@ -13,6 +13,4 @@ public interface StudentOverallScoreRepository extends JpaRepository<StudentOver
     Page<StudentOverallScore> findByDepartmentIgnoreCase(String department, Pageable pageable);
 
     Page<StudentOverallScore> findByAcademicYear(Integer academicYear, Pageable pageable);
-
-    Page<StudentOverallScore> findByDepartmentIgnoreCaseAndAcademicYear(String department, Integer academicYear, Pageable pageable);
 }

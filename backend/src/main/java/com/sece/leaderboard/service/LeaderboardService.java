@@ -4,6 +4,7 @@ import com.sece.leaderboard.dto.LeaderboardRowDto;
 import com.sece.leaderboard.entity.*;
 import com.sece.leaderboard.repository.*;
 import com.sece.leaderboard.repository.specification.RankSpecifications;
+import com.sece.leaderboard.util.AcademicCohortUtils;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
@@ -32,7 +33,6 @@ public class LeaderboardService {
     private final RankClassTopperRepository rankClassTopperRepository;
     private final StudentOverallScoreRepository studentOverallScoreRepository;
     private final StudentRepository studentRepository;
-    private final CodingPlatformRepository codingPlatformRepository;
     private final PlatformPerformanceRepository platformPerformanceRepository;
     private final PlatformAccountRepository platformAccountRepository;
     private final AssessmentRepository assessmentRepository;
@@ -45,7 +45,6 @@ public class LeaderboardService {
             RankClassTopperRepository rankClassTopperRepository,
             StudentOverallScoreRepository studentOverallScoreRepository,
             StudentRepository studentRepository,
-            CodingPlatformRepository codingPlatformRepository,
             PlatformPerformanceRepository platformPerformanceRepository,
             PlatformAccountRepository platformAccountRepository,
             AssessmentRepository assessmentRepository
@@ -57,7 +56,6 @@ public class LeaderboardService {
         this.rankClassTopperRepository = rankClassTopperRepository;
         this.studentOverallScoreRepository = studentOverallScoreRepository;
         this.studentRepository = studentRepository;
-        this.codingPlatformRepository = codingPlatformRepository;
         this.platformPerformanceRepository = platformPerformanceRepository;
         this.platformAccountRepository = platformAccountRepository;
         this.assessmentRepository = assessmentRepository;
@@ -687,22 +685,10 @@ public class LeaderboardService {
     // =========================================================================
 
     public static String inferBatchFromAcademicYear(Integer academicYear) {
-        if (academicYear == null) return "2024-2028";
-        return switch (academicYear) {
-            case 1 -> "2026-2030";
-            case 2 -> "2025-2029";
-            case 3 -> "2024-2028";
-            case 4 -> "2023-2027";
-            default -> "2024-2028";
-        };
+        return AcademicCohortUtils.inferBatchFromAcademicYear(academicYear);
     }
 
     public static Integer inferAcademicYearFromBatch(String batch) {
-        if (batch == null || batch.isBlank() || "All".equalsIgnoreCase(batch)) return null;
-        if (batch.contains("2023") || batch.contains("23-27")) return 4;
-        if (batch.contains("2024") || batch.contains("24-28")) return 3;
-        if (batch.contains("2025") || batch.contains("25-29")) return 2;
-        if (batch.contains("2026") || batch.contains("26-30")) return 1;
-        return null;
+        return AcademicCohortUtils.inferAcademicYearFromBatch(batch);
     }
 }
