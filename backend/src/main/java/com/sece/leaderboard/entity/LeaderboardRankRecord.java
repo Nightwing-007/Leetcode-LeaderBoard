@@ -18,4 +18,5 @@ public interface LeaderboardRankRecord {
     String getGender();
     Long getLcGlobalRank();
     BigDecimal getSrPoints();
+    Long getSrGlobalRank();
 }

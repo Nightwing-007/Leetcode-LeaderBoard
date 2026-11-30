@@ -31,7 +31,7 @@ function getStudentCategoryTier(student) {
 export function DepartmentView({ students, onSelectStudent, activeTab = 'college' }) {
   const depts = COLLEGE_DEPARTMENTS.filter(d => d !== 'All');
   const isWeekly = activeTab === 'weekly';
-  const isTopperTab = ['college', 'year', 'department', 'dept_year', 'class', 'overall'].includes(activeTab);
+  const isTopperTab = ['college', 'year', 'department', 'dept_year', 'overall'].includes(activeTab);
   const isPgp = activeTab === 'pgp' || (!isWeekly && !isTopperTab && activeTab !== 'leetcode' && students.some(s => (s.pgp?.points ?? s.pgpPoints ?? 0) > 0));
 
   const deptStats = depts.map(deptName => {

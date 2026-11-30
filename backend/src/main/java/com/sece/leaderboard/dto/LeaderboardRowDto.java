@@ -39,6 +39,7 @@ public class LeaderboardRowDto {
     private Integer pgpAptitudeScore;
     private Integer pgpPoints;
     private Long pgpSkillrackRank;
+    private Long srGlobalRank;
 
     // Weekly Assessment Fields
     private Integer weeklyScore;
@@ -153,6 +154,9 @@ public class LeaderboardRowDto {
 
     public Long getPgpSkillrackRank() { return pgpSkillrackRank; }
     public void setPgpSkillrackRank(Long pgpSkillrackRank) { this.pgpSkillrackRank = pgpSkillrackRank; }
+
+    public Long getSrGlobalRank() { return srGlobalRank; }
+    public void setSrGlobalRank(Long srGlobalRank) { this.srGlobalRank = srGlobalRank; }
 
     public Integer getWeeklyScore() { return weeklyScore; }
     public void setWeeklyScore(Integer weeklyScore) { this.weeklyScore = weeklyScore; }

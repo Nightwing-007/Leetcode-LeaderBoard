@@ -25,6 +25,13 @@ import {
   dbDeleteStudent
 } from './db/database';
 
+function defaultSortForTab(tab) {
+  if (tab === 'pgp') return 'pgp_rank';
+  if (tab === 'leetcode') return 'global_rank';
+  if (tab === 'weekly') return 'weekly_rank';
+  return 'rank';
+}
+
 function Dashboard({
   isAdmin,
   setIsAdmin,
@@ -56,7 +63,10 @@ function Dashboard({
   const [serverTotalPages, setServerTotalPages] = useState(1);
   const [serverTotalElements, setServerTotalElements] = useState(0);
   const [pageSize, setPageSize] = useState(50);
+  const [sortBy, setSortBy] = useState(() => defaultSortForTab('college'));
   const loadRequestId = useRef(0);
+  const analyticsRequestId = useRef(0);
+  const [analyticsRefreshKey, setAnalyticsRefreshKey] = useState(0);
 
   // Modals state
   const [isUploadOpen, setIsUploadOpen] = useState(false);
@@ -74,7 +84,12 @@ function Dashboard({
   }, [searchQuery]);
 
   // Load students data from Backend or IndexedDB fallback
-  const loadData = useCallback(async (page = 0, tab = activeTab, queryParam = debouncedSearchQuery) => {
+  const loadData = useCallback(async (
+    page = 0,
+    tab = activeTab,
+    queryParam = debouncedSearchQuery,
+    sort = sortBy
+  ) => {
     const requestId = ++loadRequestId.current;
     try {
       const data = await fetchLeaderboard(tab, {
@@ -84,6 +99,7 @@ function Dashboard({
         section: selectedSection,
         gender: selectedGender,
         query: queryParam,
+        sortBy: sort,
         page: page,
         size: pageSize === 'All' ? 10000 : pageSize
       });
@@ -101,24 +117,6 @@ function Dashboard({
         fetchDashboardStatistics()
           .then((stats) => {
             if (requestId === loadRequestId.current) setDashboardStats(stats);
-          })
-          .catch(() => {});
-
-        // Fetch unpaginated dataset for entire college analytics & charts
-        // CRITICAL: NEVER pass query here so full cohort data is never stripped!
-        fetchLeaderboard('overall', {
-          dept: selectedDept,
-          batch: selectedBatch,
-          academicYear: selectedAcademicYear,
-          section: selectedSection,
-          gender: selectedGender,
-          page: null,
-          size: null
-        })
-          .then((allData) => {
-            if (requestId !== loadRequestId.current) return;
-            const fullList = Array.isArray(allData?.content) ? allData.content : (Array.isArray(allData) ? allData : []);
-            setAllCollegeStudents(fullList);
           })
           .catch(() => {});
 
@@ -146,15 +144,64 @@ function Dashboard({
       setStudents(INITIAL_STUDENTS_DATA);
       setAllCollegeStudents(INITIAL_STUDENTS_DATA);
     }
-  }, [activeTab, selectedDept, selectedBatch, selectedAcademicYear, selectedSection, selectedGender, debouncedSearchQuery, pageSize]);
+  }, [activeTab, selectedDept, selectedBatch, selectedAcademicYear, selectedSection, selectedGender, debouncedSearchQuery, pageSize, sortBy]);
 
   useEffect(() => {
     loadData(0, activeTab);
   }, [loadData, activeTab]);
 
+  const loadAnalyticsData = useCallback(async () => {
+    const requestId = ++analyticsRequestId.current;
+    try {
+      const allData = await fetchLeaderboard('overall', {
+        dept: selectedDept,
+        batch: selectedBatch,
+        academicYear: selectedAcademicYear,
+        section: selectedSection,
+        gender: selectedGender,
+        page: null,
+        size: null,
+        sortBy: 'rank'
+      });
+      if (requestId !== analyticsRequestId.current) return;
+      const fullList = Array.isArray(allData?.content)
+        ? allData.content
+        : (Array.isArray(allData) ? allData : []);
+      setAllCollegeStudents(fullList);
+    } catch (error) {
+      if (requestId === analyticsRequestId.current) {
+        console.error('Failed to fetch analytics leaderboard data:', error);
+        setAllCollegeStudents([]);
+      }
+    }
+  }, [
+    selectedDept,
+    selectedBatch,
+    selectedAcademicYear,
+    selectedSection,
+    selectedGender,
+    debouncedSearchQuery,
+    analyticsRefreshKey
+  ]);
+
+  useEffect(() => {
+    loadAnalyticsData();
+  }, [loadAnalyticsData]);
+
+  const handleTabChange = (tab) => {
+    setActiveTab(tab);
+    setSortBy(defaultSortForTab(tab));
+    setServerPage(0);
+  };
+
+  const handleSortChange = (nextSortBy) => {
+    setSortBy(nextSortBy);
+    setServerPage(0);
+  };
+
   const handlePageChange = (newPage) => {
     setServerPage(newPage);
-    loadData(newPage, activeTab);
+    loadData(newPage, activeTab, debouncedSearchQuery, sortBy);
   };
 
   const handlePageSizeChange = (newPageSize) => {
@@ -204,7 +251,7 @@ function Dashboard({
     const listToRank = cohortStudents.length > 0 ? cohortStudents : fullStudentsList;
     return [...listToRank]
       .sort((a, b) => {
-        if (['college', 'year', 'department', 'dept_year', 'class', 'overall'].includes(activeTab)) {
+        if (['college', 'year', 'department', 'dept_year', 'overall'].includes(activeTab)) {
           if (a.rank !== undefined && b.rank !== undefined && a.rank !== null && b.rank !== null) {
             return a.rank - b.rank;
           }
@@ -252,15 +299,16 @@ function Dashboard({
   const handleUploadSuccess = async (newStudentsList, detectedType) => {
     const typeToSet = detectedType || newStudentsList?.detectedType || 'college';
     if (typeToSet) {
-      setActiveTab(typeToSet);
+      handleTabChange(typeToSet);
     }
 
     if (newStudentsList && newStudentsList.length > 0) {
       setStudents(newStudentsList);
       setAllCollegeStudents(newStudentsList);
     } else {
-      await loadData(0, typeToSet);
+      await loadData(0, typeToSet, debouncedSearchQuery, defaultSortForTab(typeToSet));
     }
+    setAnalyticsRefreshKey((key) => key + 1);
   };
 
   const handleSaveStudent = async (savedStudent) => {
@@ -268,6 +316,7 @@ function Dashboard({
       if (backendAvailable) {
         await saveStudentToBackend(savedStudent);
         await loadData(serverPage, activeTab);
+        setAnalyticsRefreshKey((key) => key + 1);
       } else {
         await dbSaveStudent(savedStudent);
         const updated = await dbGetAllStudents();
@@ -285,6 +334,7 @@ function Dashboard({
         if (backendAvailable) {
           await deleteStudentFromBackend(studentRollOrId);
           await loadData(serverPage, activeTab);
+          setAnalyticsRefreshKey((key) => key + 1);
         } else {
           await dbDeleteStudent(studentRollOrId);
           const updated = await dbGetAllStudents();
@@ -298,7 +348,7 @@ function Dashboard({
   };
 
   return (
-    <div className="app-root">
+    <div className={`app-root${tvMode ? ' tv-mode-active' : ''}`}>
       {/* SECE College Header */}
       <Header
         isAdmin={isAdmin}
@@ -333,7 +383,7 @@ function Dashboard({
         <LeaderboardTable
           students={students}
           activeTab={activeTab}
-          setActiveTab={setActiveTab}
+          setActiveTab={handleTabChange}
           selectedDept={selectedDept}
           setSelectedDept={setSelectedDept}
           selectedBatch={selectedBatch}
@@ -360,6 +410,8 @@ function Dashboard({
           onPageChange={backendAvailable ? handlePageChange : undefined}
           serverPageSize={pageSize}
           onPageSizeChange={handlePageSizeChange}
+          sortBy={sortBy}
+          onSortByChange={handleSortChange}
         />
 
         {/* Departmental Comparison */}

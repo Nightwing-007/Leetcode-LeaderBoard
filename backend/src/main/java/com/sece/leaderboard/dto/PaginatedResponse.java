@@ -49,11 +49,19 @@ public class PaginatedResponse<T> {
         return currentPage;
     }
 
+    public int getPage() {
+        return currentPage;
+    }
+
     public void setCurrentPage(int currentPage) {
         this.currentPage = currentPage;
     }
 
     public int getPageSize() {
+        return pageSize;
+    }
+
+    public int getSize() {
         return pageSize;
     }
 

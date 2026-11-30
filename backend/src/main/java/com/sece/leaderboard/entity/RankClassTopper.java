@@ -61,6 +61,9 @@ public class RankClassTopper implements LeaderboardRankRecord {
     @Column(name = "sr_points")
     private BigDecimal srPoints;
 
+    @Column(name = "sr_global_rank")
+    private Long srGlobalRank;
+
     public RankClassTopper() {}
 
     @Override
@@ -193,5 +196,14 @@ public class RankClassTopper implements LeaderboardRankRecord {
 
     public void setSrPoints(BigDecimal srPoints) {
         this.srPoints = srPoints;
+    }
+
+    @Override
+    public Long getSrGlobalRank() {
+        return srGlobalRank;
+    }
+
+    public void setSrGlobalRank(Long srGlobalRank) {
+        this.srGlobalRank = srGlobalRank;
     }
 }

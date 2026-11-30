@@ -14,7 +14,6 @@ import {
   ChevronsLeft,
   ChevronsRight,
   SearchX,
-  Users,
   GraduationCap,
   Building,
   Layers,
@@ -32,6 +31,20 @@ import {
 import { CustomSelect } from './CustomSelect';
 import { CategoryBadge } from './CategoryBadge';
 import { StudentDetailCard } from './StudentDetailCard';
+
+const isSpecialtyTab = (tab) => ['leetcode', 'pgp', 'weekly'].includes(tab);
+
+function comparePositiveMetrics(left, right, direction = 'desc') {
+  const leftValue = Number(left);
+  const rightValue = Number(right);
+  const hasLeft = Number.isFinite(leftValue) && leftValue > 0;
+  const hasRight = Number.isFinite(rightValue) && rightValue > 0;
+
+  if (!hasLeft && !hasRight) return 0;
+  if (!hasLeft) return 1;
+  if (!hasRight) return -1;
+  return direction === 'asc' ? leftValue - rightValue : rightValue - leftValue;
+}
 
 export function LeaderboardTable({
   students = [],
@@ -59,9 +72,10 @@ export function LeaderboardTable({
   serverTotalElements,
   onPageChange,
   serverPageSize,
-  onPageSizeChange
+  onPageSizeChange,
+  sortBy = 'rank',
+  onSortByChange
 }) {
-  const [sortBy, setSortBy] = useState('rank');
   const [currentPage, setCurrentPage] = useState(1);
   const [pageSize, setPageSize] = useState(50); // 25 | 50 | 100 | 250 | 'All'
   const [expandedStudentRoll, setExpandedStudentRoll] = useState(null);
@@ -84,13 +98,7 @@ export function LeaderboardTable({
     setCurrentPage(1);
   }, [activeTab, selectedDept, selectedBatch, selectedAcademicYear, selectedSection, selectedGender, searchQuery, sortBy]);
 
-  // Reset sort when tab switches
-  useEffect(() => {
-    setSortBy('rank');
-  }, [activeTab]);
-
-  // Determine if this is a PostgreSQL Topper View tab
-  const isTopperTab = ['college', 'year', 'department', 'dept_year', 'class'].includes(activeTab);
+  const isServerPaged = serverPage !== undefined && serverTotalPages !== undefined;
 
   // 1. Cohort-level filtering (Department, Batch, Academic Year, Section, Gender)
   const cohortStudents = useMemo(() => {
@@ -106,103 +114,83 @@ export function LeaderboardTable({
 
   // 2. Sort the entire cohort and assign true cohort rank BEFORE search filtering
   const rankedCohortStudents = useMemo(() => {
+    if (isServerPaged && isSpecialtyTab(activeTab)) {
+      return cohortStudents.map((student) => ({
+        ...student,
+        _tabRank: student.rank,
+        _cohortRank: student.rank
+      }));
+    }
+
     const sorted = [...cohortStudents].sort((a, b) => {
       if (activeTab === 'weekly') {
+        const scoreA = a.weeklyAssessment?.score ?? a.weeklyScore;
+        const scoreB = b.weeklyAssessment?.score ?? b.weeklyScore;
+        const rankA = a.weeklyAssessment?.rank ?? a.weeklyRank;
+        const rankB = b.weeklyAssessment?.rank ?? b.weeklyRank;
         if (sortBy === 'weekly_code') {
-          const ca = a.weeklyAssessment?.codeScore ?? a.weeklyCodeScore ?? 0;
-          const cb = b.weeklyAssessment?.codeScore ?? b.weeklyCodeScore ?? 0;
-          return cb - ca;
+          return comparePositiveMetrics(
+            a.weeklyAssessment?.codeScore ?? a.weeklyCodeScore,
+            b.weeklyAssessment?.codeScore ?? b.weeklyCodeScore
+          ) || comparePositiveMetrics(scoreA, scoreB);
         }
         if (sortBy === 'weekly_mcq') {
-          const ma = a.weeklyAssessment?.mcqScore ?? a.weeklyMcqScore ?? 0;
-          const mb = b.weeklyAssessment?.mcqScore ?? b.weeklyMcqScore ?? 0;
-          return mb - ma;
+          return comparePositiveMetrics(
+            a.weeklyAssessment?.mcqScore ?? a.weeklyMcqScore,
+            b.weeklyAssessment?.mcqScore ?? b.weeklyMcqScore
+          ) || comparePositiveMetrics(scoreA, scoreB);
         }
         if (sortBy === 'weekly_rank') {
-          const getWeeklyRank = (st) => {
-            const r = st.weeklyAssessment?.rank ?? st.weeklyRank;
-            return (r && Number(r) > 0) ? Number(r) : 9999999;
-          };
-          const ra = getWeeklyRank(a);
-          const rb = getWeeklyRank(b);
-          if (ra !== rb) return ra - rb;
-          const sa = a.weeklyAssessment?.score ?? a.weeklyScore ?? 0;
-          const sb = b.weeklyAssessment?.score ?? b.weeklyScore ?? 0;
-          return sb - sa;
+          return comparePositiveMetrics(rankA, rankB, 'asc')
+            || comparePositiveMetrics(scoreA, scoreB);
         }
-        const sa = a.weeklyAssessment?.score ?? a.weeklyScore ?? 0;
-        const sb = b.weeklyAssessment?.score ?? b.weeklyScore ?? 0;
-        if (sb !== sa) return sb - sa;
-        const getWeeklyRank = (st) => {
-          const r = st.weeklyAssessment?.rank ?? st.weeklyRank;
-          return (r && Number(r) > 0) ? Number(r) : 9999999;
-        };
-        return getWeeklyRank(a) - getWeeklyRank(b);
+        return comparePositiveMetrics(scoreA, scoreB)
+          || comparePositiveMetrics(rankA, rankB, 'asc');
       } else if (activeTab === 'leetcode') {
         if (sortBy === 'lc_solved') {
-          const sa = a.leetcode?.solvedTotal ?? a.lcSolvedTotal ?? 0;
-          const sb = b.leetcode?.solvedTotal ?? b.lcSolvedTotal ?? 0;
-          return sb - sa;
+          return comparePositiveMetrics(
+            a.leetcode?.solvedTotal ?? a.lcSolvedTotal,
+            b.leetcode?.solvedTotal ?? b.lcSolvedTotal
+          );
         }
         if (sortBy === 'lc_rating') {
-          const ra = a.leetcode?.contestRating ?? a.lcContestRating ?? 0;
-          const rb = b.leetcode?.contestRating ?? b.lcContestRating ?? 0;
-          return rb - ra;
+          return comparePositiveMetrics(
+            a.leetcode?.contestRating ?? a.lcContestRating,
+            b.leetcode?.contestRating ?? b.lcContestRating
+          );
         }
-        if (sortBy === 'lc_contests') {
-          const ca = a.leetcode?.contestAttended ?? a.lcContestsAttended ?? 0;
-          const cb = b.leetcode?.contestAttended ?? b.lcContestsAttended ?? 0;
-          return cb - ca;
-        }
-        // Default LeetCode: Global rank ASC. Unranked (> 0 check) go to the bottom
-        const getLcRank = (st) => {
-          const r = st.leetcode?.globalRank ?? st.lcGlobalRank;
-          return (r && Number(r) > 0) ? Number(r) : 9999999;
-        };
-        const ga = getLcRank(a);
-        const gb = getLcRank(b);
-        if (ga !== gb) return ga - gb;
-        const ra = a.leetcode?.contestRating ?? a.lcContestRating ?? 0;
-        const rb = b.leetcode?.contestRating ?? b.lcContestRating ?? 0;
-        if (rb !== ra) return rb - ra;
-        const sa = a.leetcode?.solvedTotal ?? a.lcSolvedTotal ?? 0;
-        const sb = b.leetcode?.solvedTotal ?? b.lcSolvedTotal ?? 0;
-        return sb - sa;
+        return comparePositiveMetrics(
+          a.leetcode?.globalRank ?? a.lcGlobalRank,
+          b.leetcode?.globalRank ?? b.lcGlobalRank,
+          'asc'
+        ) || comparePositiveMetrics(
+          a.leetcode?.contestRating ?? a.lcContestRating,
+          b.leetcode?.contestRating ?? b.lcContestRating
+        ) || comparePositiveMetrics(
+          a.leetcode?.solvedTotal ?? a.lcSolvedTotal,
+          b.leetcode?.solvedTotal ?? b.lcSolvedTotal
+        );
       } else if (activeTab === 'pgp') {
         if (sortBy === 'pgp_solved') {
-          const pa = a.pgp?.programsSolved ?? a.pgpProgramsSolved ?? 0;
-          const pb = b.pgp?.programsSolved ?? b.pgpProgramsSolved ?? 0;
-          return pb - pa;
+          return comparePositiveMetrics(
+            a.pgp?.programsSolved ?? a.pgpProgramsSolved,
+            b.pgp?.programsSolved ?? b.pgpProgramsSolved
+          );
         }
-        if (sortBy === 'pgp_dc') {
-          const da = a.pgp?.dc ?? a.pgpDc ?? 0;
-          const db = b.pgp?.dc ?? b.pgpDc ?? 0;
-          return db - da;
+        if (sortBy === 'pgp_points') {
+          return comparePositiveMetrics(
+            a.pgp?.points ?? a.pgpPoints,
+            b.pgp?.points ?? b.pgpPoints
+          );
         }
-        if (sortBy === 'pgp_rank') {
-          const getPgpRank = (st) => {
-            const r = st.pgp?.skillrackRank ?? st.pgpSkillrackRank;
-            return (r && Number(r) > 0) ? Number(r) : 9999999;
-          };
-          const ra = getPgpRank(a);
-          const rb = getPgpRank(b);
-          if (ra !== rb) return ra - rb;
-          const pa = a.pgp?.points ?? a.pgpPoints ?? 0;
-          const pb = b.pgp?.points ?? b.pgpPoints ?? 0;
-          return pb - pa;
-        }
-        const pa = a.pgp?.points ?? a.pgpPoints ?? 0;
-        const pb = b.pgp?.points ?? b.pgpPoints ?? 0;
-        return pb - pa;
-      } else if (activeTab === 'class') {
-        if (sortBy === 'percentile') {
-          const pa = a.percentile != null ? Number(a.percentile) : 0;
-          const pb = b.percentile != null ? Number(b.percentile) : 0;
-          return pb - pa;
-        }
-        const ra = a.rank ?? 999999;
-        const rb = b.rank ?? 999999;
-        return ra - rb;
+        return comparePositiveMetrics(
+          a.srGlobalRank ?? a.pgp?.skillrackRank ?? a.pgpSkillrackRank,
+          b.srGlobalRank ?? b.pgp?.skillrackRank ?? b.pgpSkillrackRank,
+          'asc'
+        ) || comparePositiveMetrics(
+          a.pgp?.points ?? a.pgpPoints,
+          b.pgp?.points ?? b.pgpPoints
+        );
       }
 
       // Topper Views and Composite Rank
@@ -217,12 +205,13 @@ export function LeaderboardTable({
       return cb - ca;
     });
 
-    // Assign true cohort rank so searching never re-ranks students as #1 toppers
+    // Keep platform ranks tied to the selected sort across search and pagination.
     return sorted.map((st, idx) => ({
       ...st,
+      _tabRank: idx + 1,
       _cohortRank: st.rank != null ? Number(st.rank) : (idx + 1)
     }));
-  }, [cohortStudents, activeTab, sortBy]);
+  }, [cohortStudents, activeTab, sortBy, isServerPaged]);
 
   // 3. Search query filters from the ranked cohort — preserving true cohort ranks!
   const sortedStudents = useMemo(() => {
@@ -240,8 +229,6 @@ export function LeaderboardTable({
   }, [rankedCohortStudents, searchQuery]);
 
   // Paginated window
-  const isServerPaged = serverPage !== undefined && serverTotalPages !== undefined;
-
   const paginatedStudents = useMemo(() => {
     if (isServerPaged) return sortedStudents;
     if (pageSize === 'All') return sortedStudents;
@@ -304,9 +291,6 @@ export function LeaderboardTable({
             <h2 className="section-title" style={{ margin: 0 }}>
               <span>SECE Institutional Performance Leaderboards</span>
             </h2>
-            <p style={{ margin: '2px 0 0 0', fontSize: '0.8rem', color: 'var(--text-muted)' }}>
-              Dynamic PostgreSQL view-calculated rankings across College, Year, Department, and Class cohorts
-            </p>
           </div>
         </div>
 
@@ -405,26 +389,6 @@ export function LeaderboardTable({
           >
             <Layers size={15} />
             <span>Dept + Year</span>
-          </button>
-
-          {/* Tab 5: Class / Section Toppers */}
-          <button
-            className={`btn tab-pill ${activeTab === 'class' ? 'active' : ''}`}
-            style={{
-              fontSize: '0.825rem',
-              padding: '0.45rem 0.8rem',
-              borderRadius: '10px',
-              border: 'none',
-              background: activeTab === 'class' ? 'linear-gradient(135deg, #059669, #10B981)' : 'transparent',
-              color: activeTab === 'class' ? '#FFF' : 'var(--text-main)',
-              fontWeight: activeTab === 'class' ? 800 : 600,
-              boxShadow: activeTab === 'class' ? '0 2px 8px rgba(16, 185, 129, 0.4)' : 'none',
-              whiteSpace: 'nowrap'
-            }}
-            onClick={() => setActiveTab && setActiveTab('class')}
-          >
-            <Users size={15} />
-            <span>Class Toppers</span>
           </button>
 
           {/* Platform Tab: SkillRack / PGP */}
@@ -545,29 +509,23 @@ export function LeaderboardTable({
           <ArrowUpDown size={16} color="var(--text-light)" />
           <CustomSelect
             value={sortBy}
-            onChange={(e) => setSortBy(e.target.value)}
+            onChange={(e) => onSortByChange?.(e.target.value)}
             options={
-              activeTab === 'class' ? [
-                { value: 'rank', label: 'Sort by: Class Rank' },
-                { value: 'percentile', label: 'Sort by: Percentile' }
-              ] :
               activeTab === 'weekly' ? [
-                { value: 'rank', label: 'Sort by: Assessment Score' },
                 { value: 'weekly_rank', label: 'Sort by: Assessment Rank' },
+                { value: 'weekly_score', label: 'Sort by: Test Score (highest first)' },
                 { value: 'weekly_code', label: 'Sort by: Coding Score' },
                 { value: 'weekly_mcq', label: 'Sort by: MCQ Score' }
               ] :
               activeTab === 'leetcode' ? [
-                { value: 'rank', label: 'Sort by: Global Rank' },
+                { value: 'global_rank', label: 'Sort by: Global Rank' },
                 { value: 'lc_rating', label: 'Sort by: Contest Rating' },
-                { value: 'lc_contests', label: 'Sort by: Contests Attended' },
                 { value: 'lc_solved', label: 'Sort by: Solved Problems' }
               ] :
               activeTab === 'pgp' ? [
-                { value: 'rank', label: 'Sort by: Total Points' },
+                { value: 'pgp_rank', label: 'Sort by: SkillRack Rank' },
+                { value: 'pgp_points', label: 'Sort by: SkillRack Points' },
                 { value: 'pgp_solved', label: 'Sort by: Programs Solved' },
-                { value: 'pgp_dc', label: 'Sort by: Daily Challenges' },
-                { value: 'pgp_rank', label: 'Sort by: SkillRack Rank' }
               ] : [
                 { value: 'rank', label: 'Sort by: Institutional Rank' },
                 { value: 'score', label: 'Sort by: Overall Composite Score' }
@@ -583,27 +541,17 @@ export function LeaderboardTable({
           <thead>
             <tr>
               <th style={{ width: '80px', minWidth: '80px', textAlign: 'center' }}>
-                {activeTab === 'class' ? 'Class Rank' : activeTab === 'department' ? 'Dept Rank' : activeTab === 'year' ? 'Year Rank' : 'Rank'}
+                {activeTab === 'department' ? 'Dept Rank' : activeTab === 'year' ? 'Year Rank' : 'Rank'}
               </th>
               <th style={{ minWidth: '240px' }}>Student Details</th>
               <th style={{ minWidth: '130px' }}>Dept / Cohort</th>
-
-              {/* Class Toppers View Columns */}
-              {activeTab === 'class' && (
-                <>
-                  <th style={{ minWidth: '140px' }}>Composite Score</th>
-                  <th style={{ minWidth: '110px', textAlign: 'center' }}>Class Size</th>
-                  <th style={{ minWidth: '130px', textAlign: 'center' }}>Percentile</th>
-                  <th style={{ minWidth: '140px' }}>LeetCode / SkillRack</th>
-                </>
-              )}
 
               {/* Other Topper Views (College, Year, Dept, Dept+Year) */}
               {['college', 'year', 'department', 'dept_year'].includes(activeTab) && (
                 <>
                   <th style={{ minWidth: '140px' }}>Composite Score</th>
                   <th style={{ minWidth: '130px' }}>LeetCode Rank</th>
-                  <th style={{ minWidth: '120px' }}>SkillRack Pts</th>
+                  <th style={{ minWidth: '130px' }}>SkillRack Rank</th>
                 </>
               )}
 
@@ -623,19 +571,16 @@ export function LeaderboardTable({
                 <>
                   <th style={{ minWidth: '120px' }}>Global Rank</th>
                   <th style={{ minWidth: '100px' }}>Rating</th>
-                  <th style={{ minWidth: '100px' }}>Contests</th>
-                  <th style={{ minWidth: '150px' }}>Easy / Med / Hard</th>
+                  <th style={{ minWidth: '150px' }}>Problems Solved</th>
                 </>
               )}
 
               {/* SkillRack / PGP Columns */}
               {activeTab === 'pgp' && (
                 <>
-                  <th style={{ minWidth: '120px' }}>Points</th>
-                  <th style={{ minWidth: '140px' }}>Programs Solved</th>
-                  <th style={{ minWidth: '110px' }}>Code Tests</th>
-                  <th style={{ minWidth: '110px' }}>DC / DT</th>
                   <th style={{ minWidth: '130px' }}>SkillRack Rank</th>
+                  <th style={{ minWidth: '140px' }}>SkillRack Points</th>
+                  <th style={{ minWidth: '140px' }}>Programs Solved</th>
                 </>
               )}
             </tr>
@@ -655,7 +600,9 @@ export function LeaderboardTable({
               </tr>
             ) : (
               paginatedStudents.map((st, index) => {
-                const computedRank = st._cohortRank ?? st.rank ?? (pageSize === 'All' ? index + 1 : (activePage - 1) * Number(pageSize) + index + 1);
+                const computedRank = isSpecialtyTab(activeTab)
+                  ? (st._tabRank ?? (activePage - 1) * Number(pageSize) + index + 1)
+                  : (st._cohortRank ?? st.rank ?? (pageSize === 'All' ? index + 1 : (activePage - 1) * Number(pageSize) + index + 1));
                 const rankNum = Number(computedRank);
 
                 const compScore = st.overallScore !== undefined
@@ -668,29 +615,16 @@ export function LeaderboardTable({
                 const lcId = st.leetcode?.leetcodeId || st.leetcodeId || '';
                 const lcGlobalRank = displayMetric(st.leetcode?.globalRank ?? st.lcGlobalRank ?? null);
                 const lcRating = displayMetric(st.leetcode?.contestRating ?? st.lcContestRating ?? null);
-                const lcContests = displayMetric(st.leetcode?.contestAttended ?? st.lcContestsAttended ?? null);
                 const lcSolved = displayMetric(st.leetcode?.solvedTotal ?? st.lcSolvedTotal ?? null);
-                const lcEasy = displayMetric(st.leetcode?.solvedEasy ?? st.lcSolvedEasy ?? null);
-                const lcMed = displayMetric(st.leetcode?.solvedMedium ?? st.lcSolvedMedium ?? null);
-                const lcHard = displayMetric(st.leetcode?.solvedHard ?? st.lcSolvedHard ?? null);
 
                 const pgpPoints = displayMetric(st.pgp?.points ?? st.pgpPoints ?? null);
                 const pgpSolved = displayMetric(st.pgp?.programsSolved ?? st.pgpProgramsSolved ?? null);
-                const pgpTests = displayMetric(st.pgp?.codeTests ?? st.pgpCodeTests ?? null);
-                const pgpDc = displayMetric(st.pgp?.dc ?? st.pgpDc ?? null);
-                const pgpDt = displayMetric(st.pgp?.dt ?? st.pgpDt ?? null);
-                const pgpRank = displayMetric(st.pgp?.skillrackRank ?? st.pgpSkillrackRank ?? null);
+                const pgpRank = st.srGlobalRank ?? st.pgp?.skillrackRank ?? st.pgpSkillrackRank ?? null;
 
                 const weeklyScore = displayMetric(st.weeklyAssessment?.score ?? st.weeklyScore ?? null);
                 const weeklyRank = displayMetric(st.weeklyAssessment?.rank ?? st.weeklyRank ?? null);
                 const weeklyCode = displayMetric(st.weeklyAssessment?.codeScore ?? st.weeklyCodeScore ?? null);
                 const weeklyMcq = displayMetric(st.weeklyAssessment?.mcqScore ?? st.weeklyMcqScore ?? null);
-
-                // Class Topper specific metrics
-                const classSize = st.classSize ?? null;
-                const percentileVal = st.percentile != null
-                  ? Number(st.percentile).toFixed(1)
-                  : (rankNum && classSize ? Math.max(0, Math.min(100, Math.round(((classSize - rankNum) / classSize) * 100))).toFixed(1) : null);
 
                 const rollId = st.rollNo || st.registerNumber || st.id;
                 const isExpanded = expandedStudentRoll === rollId;
@@ -768,42 +702,6 @@ export function LeaderboardTable({
                         </div>
                       </td>
 
-                      {/* Tab Specific: Class Toppers View */}
-                      {activeTab === 'class' && (
-                        <>
-                          <td>
-                            <div style={{ display: 'flex', alignItems: 'center', gap: '8px', flexWrap: 'wrap' }}>
-                              <span className="stat-highlight" style={{ color: '#D99B00', fontSize: '1rem', fontWeight: 900 }}>
-                                {compScore != null ? `⭐ ${Math.round(Number(compScore)).toLocaleString()}` : '—'}
-                              </span>
-                              <CategoryBadge category={st.category} score={compScore} />
-                            </div>
-                          </td>
-                          <td style={{ textAlign: 'center' }}>
-                            <span style={{ fontWeight: 700, color: 'var(--text-main)', background: 'var(--bg-primary)', padding: '3px 8px', borderRadius: '6px', fontSize: '0.85rem' }}>
-                              {classSize ?? '—'}
-                            </span>
-                          </td>
-                          <td style={{ textAlign: 'center' }}>
-                            <span style={{
-                              background: Number(percentileVal) >= 90 ? 'rgba(16, 185, 129, 0.15)' : 'var(--sece-navy-100)',
-                              color: Number(percentileVal) >= 90 ? '#059669' : 'var(--sece-navy-900)',
-                              fontWeight: 900,
-                              padding: '3px 9px',
-                              borderRadius: '12px',
-                              fontSize: '0.85rem'
-                            }}>
-                              {percentileVal != null ? `${percentileVal}%` : '—'}
-                            </span>
-                          </td>
-                          <td>
-                            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                              {lcSolved != null ? `${lcSolved} LC` : '—'} {pgpPoints != null ? `• ${Number(pgpPoints).toLocaleString()} PGP` : ''}
-                            </span>
-                          </td>
-                        </>
-                      )}
-
                       {/* Tab Specific: Other Topper Views (College, Year, Dept, Dept+Year) */}
                       {['college', 'year', 'department', 'dept_year'].includes(activeTab) && (
                         <>
@@ -821,8 +719,8 @@ export function LeaderboardTable({
                               : (lcRating != null ? `Rating ${Math.round(Number(lcRating))}` : '—')}
                           </td>
                           <td>
-                            <span className="skillrack-score" style={{ fontWeight: 700 }}>
-                              {pgpPoints != null ? `${Number(pgpPoints).toLocaleString()} pts` : '—'}
+                            <span className="skillrack-score" style={{ fontWeight: 700, color: 'var(--sece-navy-700)' }}>
+                              {pgpRank != null && Number(pgpRank) > 0 ? `#${Number(pgpRank).toLocaleString()}` : '—'}
                             </span>
                           </td>
                         </>
@@ -864,22 +762,15 @@ export function LeaderboardTable({
                         <>
                           <td>
                             <span className="stat-highlight">
-                              {lcGlobalRank > 0 && lcGlobalRank < 900000 ? `#${lcGlobalRank.toLocaleString()}` : 'N/A'}
+                              {Number(lcGlobalRank) > 0 ? `#${Number(lcGlobalRank).toLocaleString()}` : '—'}
                             </span>
                           </td>
                           <td>
                             <span style={{ fontWeight: 800, color: 'var(--sece-navy-700)' }}>
-                              {lcRating != null ? Math.round(Number(lcRating)) : 'N/A'}
+                              {lcRating != null ? Math.round(Number(lcRating)) : '—'}
                             </span>
                           </td>
-                          <td>{lcContests ?? 'N/A'}</td>
-                          <td>
-                            <div style={{ fontSize: '0.8rem', display: 'flex', gap: '6px' }}>
-                              <span style={{ color: '#10B981' }}>{lcEasy ?? '—'}E</span>
-                              <span style={{ color: '#F59E0B' }}>{lcMed ?? '—'}M</span>
-                              <span style={{ color: '#EF4444' }}>{lcHard ?? '—'}H</span>
-                            </div>
-                          </td>
+                          <td>{lcSolved ?? '—'}</td>
                         </>
                       )}
 
@@ -887,21 +778,13 @@ export function LeaderboardTable({
                       {activeTab === 'pgp' && (
                         <>
                           <td>
-                            <span className="stat-highlight skillrack-score" style={{ color: '#D99B00', fontSize: '1rem' }}>
-                              {pgpPoints != null ? Number(pgpPoints).toLocaleString() : 'N/A'}
+                            <span className="stat-highlight skillrack-score" style={{ color: 'var(--sece-navy-700)', fontSize: '1rem' }}>
+                              {pgpRank != null && Number(pgpRank) > 0 ? `#${Number(pgpRank).toLocaleString()}` : '—'}
                             </span>
                           </td>
+                          <td>{pgpPoints != null ? `${Number(pgpPoints).toLocaleString()} pts` : '—'}</td>
                           <td>
                             <span style={{ fontWeight: 700 }}>{pgpSolved ?? 'N/A'}</span>
-                          </td>
-                          <td>{pgpTests ?? 'N/A'}</td>
-                          <td>
-                            <span style={{ fontSize: '0.85rem' }}>{pgpDc ?? '—'} / {pgpDt ?? '—'}</span>
-                          </td>
-                          <td>
-                            <span style={{ fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                              {pgpRank > 0 ? `#${pgpRank.toLocaleString()}` : 'N/A'}
-                            </span>
                           </td>
                         </>
                       )}

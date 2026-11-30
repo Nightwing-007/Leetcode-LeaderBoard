@@ -21,7 +21,8 @@ import {
   YAxis,
   CartesianGrid,
   Tooltip,
-  Legend
+  Legend,
+  Rectangle
 } from 'recharts';
 import { useCountUp } from '../utils/useCountUp';
 import {
@@ -29,12 +30,27 @@ import {
   CATEGORY_COLORS
 } from '../utils/analyticsAggregator';
 
+const STACKED_CATEGORY_ORDER = ['Elite', 'Specialist', 'Challenger', 'Solver', 'Starter', 'Unscored'];
+
+function categoryBarShape(category, chartMode) {
+  return (props) => {
+    const topCategory = [...STACKED_CATEGORY_ORDER].reverse().find(
+      (name) => Number(props.payload?.[name]) > 0
+    );
+    const radius = chartMode === 'stacked'
+      ? (topCategory === category ? [6, 6, 0, 0] : [0, 0, 0, 0])
+      : [6, 6, 0, 0];
+    return <Rectangle {...props} radius={radius} />;
+  };
+}
+
 function AnimatedValue({ value, prefix = '', suffix = '' }) {
+  const animated = useCountUp(value, 900);
+
   if (value === null || value === undefined || !Number.isFinite(Number(value))) {
     return <>—</>;
   }
 
-  const animated = useCountUp(value, 900);
   return (
     <>
       {prefix}
@@ -69,6 +85,7 @@ function CategoryTooltip({ active, payload, label }) {
           display: 'flex',
           justifyContent: 'space-between',
           alignItems: 'center',
+          gap: '16px',
           borderBottom: '1px solid var(--border-color, #E2E8F0)',
           paddingBottom: '0.4rem',
           marginBottom: '0.5rem'
@@ -85,7 +102,9 @@ function CategoryTooltip({ active, payload, label }) {
       <div style={{ display: 'flex', flexDirection: 'column', gap: '0.35rem' }}>
         {payload.map((entry, index) => {
           const count = Number(entry.value) || 0;
-          const pct = total > 0 ? Math.round((count / total) * 100) : 0;
+          const pct = count > 0 && total > 0
+            ? ((count / total) * 100).toFixed(1)
+            : '0';
           return (
             <div
               key={`tooltip-item-${index}`}
@@ -135,20 +154,6 @@ export function AnalyticsView({ students = [], data, activeTab = 'college' }) {
   const departmentCategoryData = useMemo(() => {
     return aggregateDepartmentCategories(effectiveStudents);
   }, [effectiveStudents]);
-
-  // Overall totals across categories for summary badges
-  const categoryTotals = useMemo(() => {
-    const totals = { Elite: 0, Specialist: 0, Challenger: 0, Solver: 0, Starter: 0, Unscored: 0 };
-    departmentCategoryData.forEach((dept) => {
-      totals.Elite += dept.Elite || 0;
-      totals.Specialist += dept.Specialist || 0;
-      totals.Challenger += dept.Challenger || 0;
-      totals.Solver += dept.Solver || 0;
-      totals.Starter += dept.Starter || 0;
-      totals.Unscored += dept.Unscored || 0;
-    });
-    return totals;
-  }, [departmentCategoryData]);
 
   // 1. LeetCode Active Count (non-null/non-zero score, rating, or rank on LeetCode)
   const leetCodeActiveCount = useMemo(() => {
@@ -370,7 +375,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college' }) {
           </div>
         </div>
       ) : (
-        <div className="stats-grid">
+        <div className="stats-grid cohort-stats-grid">
           <div className="stat-card">
             <div className="stat-icon-wrapper">
               <Users size={24} />
@@ -519,19 +524,9 @@ export function AnalyticsView({ students = [], data, activeTab = 'college' }) {
                   Department-Wise Category Analytics
                 </h3>
               </div>
-              <p
-                style={{
-                  margin: '3px 0 0 0',
-                  fontSize: '0.78rem',
-                  color: 'var(--text-muted, #64748B)'
-                }}
-              >
-                Distribution of performance tiers and unscored students across the full filtered cohort
-              </p>
             </div>
 
-            {/* View Mode Toggle & Category Summary Pills */}
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', flexWrap: 'wrap' }}>
+            <div className="department-category-controls">
               <div
                 style={{
                   display: 'flex',
@@ -584,42 +579,6 @@ export function AnalyticsView({ students = [], data, activeTab = 'college' }) {
                   <span>Grouped</span>
                 </button>
               </div>
-
-              {/* Category summary chips */}
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                  background: 'rgba(245, 158, 11, 0.1)',
-                  border: '1px solid rgba(245, 158, 11, 0.3)',
-                  padding: '3px 9px',
-                  borderRadius: '16px',
-                  fontSize: '0.75rem',
-                  fontWeight: 800,
-                  color: '#B45309'
-                }}
-                title="Total students in the Elite tier across all departments"
-              >
-                <span>💎 {categoryTotals.Elite} Elite</span>
-              </div>
-              <div
-                style={{
-                  display: 'flex',
-                  alignItems: 'center',
-                  gap: '0.35rem',
-                  background: 'rgba(100, 116, 139, 0.1)',
-                  border: '1px solid rgba(100, 116, 139, 0.3)',
-                  padding: '3px 9px',
-                  borderRadius: '16px',
-                  fontSize: '0.75rem',
-                  fontWeight: 800,
-                  color: 'var(--text-muted)'
-                }}
-                title="Students without a score in the active platform window"
-              >
-                <span>{categoryTotals.Unscored} Unscored</span>
-              </div>
             </div>
           </div>
 
@@ -652,46 +611,47 @@ export function AnalyticsView({ students = [], data, activeTab = 'college' }) {
                   stackId={chartMode === 'stacked' ? 'dept' : undefined}
                   fill={CATEGORY_COLORS.Elite}
                   name="Elite"
-                  radius={chartMode === 'stacked' ? [0, 0, 0, 0] : [4, 4, 0, 0]}
+                  shape={categoryBarShape('Elite', chartMode)}
                 />
                 <Bar
                   dataKey="Specialist"
                   stackId={chartMode === 'stacked' ? 'dept' : undefined}
                   fill={CATEGORY_COLORS.Specialist}
                   name="Specialist"
-                  radius={chartMode === 'stacked' ? [0, 0, 0, 0] : [4, 4, 0, 0]}
+                  shape={categoryBarShape('Specialist', chartMode)}
                 />
                 <Bar
                   dataKey="Challenger"
                   stackId={chartMode === 'stacked' ? 'dept' : undefined}
                   fill={CATEGORY_COLORS.Challenger}
                   name="Challenger"
-                  radius={chartMode === 'stacked' ? [0, 0, 0, 0] : [4, 4, 0, 0]}
+                  shape={categoryBarShape('Challenger', chartMode)}
                 />
                 <Bar
                   dataKey="Solver"
                   stackId={chartMode === 'stacked' ? 'dept' : undefined}
                   fill={CATEGORY_COLORS.Solver}
                   name="Solver"
-                  radius={chartMode === 'stacked' ? [0, 0, 0, 0] : [4, 4, 0, 0]}
+                  shape={categoryBarShape('Solver', chartMode)}
                 />
                 <Bar
                   dataKey="Starter"
                   stackId={chartMode === 'stacked' ? 'dept' : undefined}
                   fill={CATEGORY_COLORS.Starter}
                   name="Starter"
-                  radius={chartMode === 'stacked' ? [4, 4, 0, 0] : [4, 4, 0, 0]}
+                  shape={categoryBarShape('Starter', chartMode)}
                 />
                 <Bar
                   dataKey="Unscored"
                   stackId={chartMode === 'stacked' ? 'dept' : undefined}
                   fill={CATEGORY_COLORS.Unscored}
                   name="Unscored"
-                  radius={chartMode === 'stacked' ? [4, 4, 0, 0] : [4, 4, 0, 0]}
+                  shape={categoryBarShape('Unscored', chartMode)}
                 />
               </BarChart>
             </ResponsiveContainer>
           </div>
+
         </div>
       )}
     </div>

@@ -86,6 +86,75 @@ export function aggregateDepartmentCategories(students = []) {
   return Object.values(deptsMap).sort((a, b) => b.total - a.total);
 }
 
+export function aggregateDepartmentStrength(students = []) {
+  if (!Array.isArray(students) || students.length === 0) return [];
+
+  const departments = new Map();
+  for (const student of students) {
+    if (!student) continue;
+
+    const department = String(student.department || student.dept || 'OTHER').trim().toUpperCase();
+    if (!department) continue;
+
+    if (!departments.has(department)) {
+      departments.set(department, {
+        department,
+        totalStudents: 0,
+        Elite: 0,
+        Specialist: 0,
+        totalSolved: 0
+      });
+    }
+
+    const aggregate = departments.get(department);
+    aggregate.totalStudents += 1;
+    const category = getCategoryFromScoreOrTier(student);
+    if (category === 'Elite' || category === 'Specialist') aggregate[category] += 1;
+    aggregate.totalSolved += getStudentSolvedProblems(student);
+  }
+
+  return [...departments.values()].map((department) => {
+    const eliteSpecialistCount = department.Elite + department.Specialist;
+    return {
+      ...department,
+      eliteSpecialistCount,
+      eliteSpecialistPercentage: department.totalStudents > 0
+        ? Math.round((eliteSpecialistCount / department.totalStudents) * 1000) / 10
+        : 0,
+      averageSolved: department.totalStudents > 0
+        ? Math.round((department.totalSolved / department.totalStudents) * 10) / 10
+        : 0
+    };
+  });
+}
+
+function getStudentSolvedProblems(student) {
+  if (Array.isArray(student.platformPerformance)) {
+    const codingPlatforms = student.platformPerformance.filter((performance) => {
+      const name = String(performance?.platformName || '').toLowerCase();
+      return name.includes('leet') || name.includes('skill') || name.includes('pgp')
+        || name.includes('codeforces') || name.includes('atcoder');
+    });
+    if (codingPlatforms.length > 0) {
+      return codingPlatforms.reduce((sum, performance) => {
+        const solved = Number(performance?.problemsSolved);
+        return sum + (Number.isFinite(solved) && solved > 0 ? solved : 0);
+      }, 0);
+    }
+  }
+
+  const solvedValues = [
+    student.leetcode?.solvedTotal ?? student.lcSolvedTotal,
+    student.pgp?.programsSolved ?? student.pgpProgramsSolved,
+    student.codeforcesSolvedTotal ?? student.cfSolvedTotal,
+    student.atcoderSolvedTotal ?? student.acSolvedTotal
+  ];
+  return solvedValues.reduce((sum, value) => {
+    const solved = Number(value);
+    return sum + (Number.isFinite(solved) && solved > 0 ? solved : 0);
+  }, 0);
+}
+
 export const CATEGORY_COLORS = {
   Elite: '#F59E0B',      // Gold / Amber
   Specialist: '#8B5CF6', // Purple

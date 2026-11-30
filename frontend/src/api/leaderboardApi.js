@@ -17,9 +17,6 @@ function resolveEndpoint(viewType) {
     case 'dept_year':
     case 'department-year-toppers':
       return 'leaderboard/department-year-toppers';
-    case 'class':
-    case 'class-toppers':
-      return 'leaderboard/class-toppers';
     case 'overall':
       return 'leaderboard/overall';
     case 'overall-paginated':

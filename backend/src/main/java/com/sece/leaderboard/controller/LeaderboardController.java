@@ -41,7 +41,7 @@ public class LeaderboardController {
      */
     @GetMapping("/year-toppers")
     public ResponseEntity<PaginatedResponse<LeaderboardRowDto>> getYearToppers(
-            @RequestParam(required = false, defaultValue = "3") Integer academicYear,
+            @RequestParam(required = false) Integer academicYear,
             @RequestParam(required = false, defaultValue = "All") String dept,
             @RequestParam(required = false, defaultValue = "") String query,
             @RequestParam(defaultValue = "0") int page,
@@ -115,47 +115,78 @@ public class LeaderboardController {
     }
 
     @GetMapping("/leetcode")
-    public ResponseEntity<List<LeaderboardRowDto>> getLeetcodeLeaderboard(
+    public ResponseEntity<PaginatedResponse<LeaderboardRowDto>> getLeetcodeLeaderboard(
             @RequestParam(required = false, defaultValue = "All") String dept,
+            @RequestParam(required = false) Integer academicYear,
+            @RequestParam(required = false, defaultValue = "All") String section,
             @RequestParam(required = false, defaultValue = "All") String batch,
             @RequestParam(required = false, defaultValue = "All") String gender,
-            @RequestParam(required = false, defaultValue = "") String query,
-            @RequestParam(required = false, defaultValue = "global_rank") String sortBy
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false, defaultValue = "global_rank") String sortBy,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size
     ) {
-        return ResponseEntity.ok(leaderboardService.getLeaderboard("leetcode", dept, batch, gender, query, sortBy));
+        return ResponseEntity.ok(PaginatedResponse.from(leaderboardService.getLeaderboardPage(
+                "leetcode", dept, academicYear, section, batch, gender, resolveSearchQuery(query, search),
+                sortBy, PageRequest.of(page, size)
+        )));
     }
 
     @GetMapping("/pgp")
-    public ResponseEntity<List<LeaderboardRowDto>> getPgpLeaderboard(
+    public ResponseEntity<PaginatedResponse<LeaderboardRowDto>> getPgpLeaderboard(
             @RequestParam(required = false, defaultValue = "All") String dept,
+            @RequestParam(required = false) Integer academicYear,
+            @RequestParam(required = false, defaultValue = "All") String section,
             @RequestParam(required = false, defaultValue = "All") String batch,
             @RequestParam(required = false, defaultValue = "All") String gender,
-            @RequestParam(required = false, defaultValue = "") String query,
-            @RequestParam(required = false, defaultValue = "points") String sortBy
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false, defaultValue = "pgp_rank") String sortBy,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size
     ) {
-        return ResponseEntity.ok(leaderboardService.getLeaderboard("pgp", dept, batch, gender, query, sortBy));
+        return ResponseEntity.ok(PaginatedResponse.from(leaderboardService.getLeaderboardPage(
+                "pgp", dept, academicYear, section, batch, gender, resolveSearchQuery(query, search),
+                sortBy, PageRequest.of(page, size)
+        )));
     }
 
     @GetMapping("/weekly")
-    public ResponseEntity<List<LeaderboardRowDto>> getWeeklyLeaderboard(
+    public ResponseEntity<PaginatedResponse<LeaderboardRowDto>> getWeeklyLeaderboard(
             @RequestParam(required = false, defaultValue = "All") String dept,
+            @RequestParam(required = false) Integer academicYear,
+            @RequestParam(required = false, defaultValue = "All") String section,
             @RequestParam(required = false, defaultValue = "All") String batch,
             @RequestParam(required = false, defaultValue = "All") String gender,
-            @RequestParam(required = false, defaultValue = "") String query,
-            @RequestParam(required = false, defaultValue = "score") String sortBy
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false, defaultValue = "weekly_rank") String sortBy,
+            @RequestParam(defaultValue = "0") int page,
+            @RequestParam(defaultValue = "50") int size
     ) {
-        return ResponseEntity.ok(leaderboardService.getLeaderboard("weekly", dept, batch, gender, query, sortBy));
+        return ResponseEntity.ok(PaginatedResponse.from(leaderboardService.getLeaderboardPage(
+                "weekly", dept, academicYear, section, batch, gender, resolveSearchQuery(query, search),
+                sortBy, PageRequest.of(page, size)
+        )));
     }
 
     @GetMapping("/overall")
     public ResponseEntity<List<LeaderboardRowDto>> getOverallLeaderboard(
             @RequestParam(required = false, defaultValue = "All") String dept,
             @RequestParam(required = false, defaultValue = "All") String batch,
+            @RequestParam(required = false) Integer academicYear,
+            @RequestParam(required = false, defaultValue = "All") String section,
             @RequestParam(required = false, defaultValue = "All") String gender,
             @RequestParam(required = false, defaultValue = "") String query,
             @RequestParam(required = false, defaultValue = "rank") String sortBy
     ) {
-        return ResponseEntity.ok(leaderboardService.getLeaderboard("overall", dept, batch, gender, query, sortBy));
+        Integer effectiveYear = academicYear != null
+                ? academicYear
+                : LeaderboardService.inferAcademicYearFromBatch(batch);
+        return ResponseEntity.ok(leaderboardService.getLeaderboard(
+                "overall", dept, effectiveYear, section, batch, gender, query, sortBy
+        ));
     }
 
     @GetMapping("/podium")
@@ -166,5 +197,9 @@ public class LeaderboardController {
             @RequestParam(required = false, defaultValue = "All") String gender
     ) {
         return ResponseEntity.ok(leaderboardService.getPodium(type, dept, batch, gender));
+    }
+
+    private static String resolveSearchQuery(String query, String search) {
+        return search != null && !search.isBlank() ? search : query;
     }
 }

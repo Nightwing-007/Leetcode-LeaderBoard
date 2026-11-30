@@ -5,6 +5,7 @@ import com.sece.leaderboard.entity.*;
 import com.sece.leaderboard.repository.*;
 import com.sece.leaderboard.repository.specification.RankSpecifications;
 import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.domain.Sort;
@@ -124,8 +125,19 @@ public class LeaderboardService {
     public Page<LeaderboardRowDto> getDepartmentYearToppers(String department, Integer academicYear, String query, Pageable pageable) {
         return rankDepartmentYearTopperRepository.findAll(
                 RankSpecifications.filter(department, academicYear, null, query),
-                withDeterministicRankOrder(pageable)
+                PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), departmentYearRankSort())
         ).map(this::mapRankRecordToRowDto);
+    }
+
+    private static Sort departmentYearRankSort() {
+        return Sort.by(
+                Sort.Order.asc("rank"),
+                Sort.Order.asc("academicYear"),
+                Sort.Order.desc("overallScore").nullsLast(),
+                Sort.Order.asc("lcGlobalRank").nullsLast(),
+                Sort.Order.desc("srPoints").nullsLast(),
+                Sort.Order.asc("registerNumber")
+        );
     }
 
     public Page<LeaderboardRowDto> getClassToppers(String department, Integer academicYear, String section, Pageable pageable) {
@@ -171,73 +183,134 @@ public class LeaderboardService {
             String query,
             String sortBy
     ) {
-        Integer academicYear = inferAcademicYearFromBatch(batch);
+        return getLeaderboard(
+                viewType, dept, inferAcademicYearFromBatch(batch), "All", batch, gender, query, sortBy
+        );
+    }
+
+    public List<LeaderboardRowDto> getLeaderboard(
+            String viewType,
+            String dept,
+            Integer academicYear,
+            String section,
+            String batch,
+            String gender,
+            String query,
+            String sortBy
+    ) {
 
         // A. Overall Tab: Delegated directly to PostgreSQL dynamic ranking views
         if ("overall".equalsIgnoreCase(viewType)) {
             Pageable pageable = PageRequest.of(0, 10000, deterministicRankSort());
+            List<? extends LeaderboardRankRecord> rankedStudents;
             if (dept != null && !"All".equalsIgnoreCase(dept) && academicYear != null) {
-                return rankDepartmentYearTopperRepository.findAll(
-                        RankSpecifications.filter(dept, academicYear, null, query, gender), pageable
-                ).map(this::mapRankRecordToRowDto).getContent();
+                rankedStudents = rankDepartmentYearTopperRepository.findAll(
+                        RankSpecifications.filter(dept, academicYear, section, query, gender), pageable
+                ).getContent();
             } else if (dept != null && !"All".equalsIgnoreCase(dept)) {
-                return rankDepartmentTopperRepository.findAll(
-                        RankSpecifications.filter(dept, null, null, query, gender), pageable
-                ).map(this::mapRankRecordToRowDto).getContent();
+                rankedStudents = rankDepartmentTopperRepository.findAll(
+                        RankSpecifications.filter(dept, null, section, query, gender), pageable
+                ).getContent();
             } else if (academicYear != null) {
-                return rankYearTopperRepository.findAll(
-                        RankSpecifications.filter(null, academicYear, null, query, gender), pageable
-                ).map(this::mapRankRecordToRowDto).getContent();
+                rankedStudents = rankYearTopperRepository.findAll(
+                        RankSpecifications.filter(null, academicYear, section, query, gender), pageable
+                ).getContent();
             } else {
-                return rankCollegeTopperRepository.findAll(
-                        RankSpecifications.filter(null, null, null, query, gender), pageable
-                ).map(this::mapRankRecordToRowDto).getContent();
+                rankedStudents = rankCollegeTopperRepository.findAll(
+                        RankSpecifications.filter(null, null, section, query, gender), pageable
+                ).getContent();
             }
+            return mapRankRecordsToRowDtos(rankedStudents);
         }
 
-        // B. Platform-Specific Tabs (LeetCode, PGP, Weekly)
-        List<Student> students = studentRepository.findAll().stream()
-                .filter(s -> (dept == null || "All".equalsIgnoreCase(dept) || dept.equalsIgnoreCase(s.getDepartment())))
-                .filter(s -> (batch == null || "All".equalsIgnoreCase(batch) || (s.getBatch() != null && s.getBatch().equalsIgnoreCase(batch)) || (academicYear != null && academicYear.equals(s.getAcademicYear()))))
-                .filter(s -> (gender == null || "All".equalsIgnoreCase(gender) || gender.equalsIgnoreCase(s.getGender())))
-                .collect(Collectors.toList());
+        return getPlatformLeaderboardRows(viewType, dept, academicYear, section, batch, gender, query, sortBy);
+    }
 
+    public Page<LeaderboardRowDto> getLeaderboardPage(
+            String viewType,
+            String department,
+            Integer academicYear,
+            String section,
+            String batch,
+            String gender,
+            String query,
+            String sortBy,
+            Pageable pageable
+    ) {
+        List<LeaderboardRowDto> rankedRows = getPlatformLeaderboardRows(
+                viewType, department, academicYear, section, batch, gender, query, sortBy
+        );
+        int start = (int) Math.min(pageable.getOffset(), rankedRows.size());
+        int end = Math.min(start + pageable.getPageSize(), rankedRows.size());
+        List<LeaderboardRowDto> content = new ArrayList<>(rankedRows.subList(start, end));
+        for (int index = 0; index < content.size(); index++) {
+            content.get(index).setRank(start + index + 1L);
+        }
+        return new PageImpl<>(content, pageable, rankedRows.size());
+    }
+
+    private List<LeaderboardRowDto> getPlatformLeaderboardRows(
+            String viewType,
+            String dept,
+            Integer academicYear,
+            String section,
+            String batch,
+            String gender,
+            String query,
+            String sortBy
+    ) {
+        List<Student> students = studentRepository.findAll().stream()
+                .filter(student -> matchesFilter(student.getDepartment(), dept))
+                .filter(student -> academicYear == null || academicYear.equals(student.getAcademicYear()))
+                .filter(student -> matchesFilter(student.getSection(), section))
+                .filter(student -> matchesFilter(student.getBatch(), batch))
+                .filter(student -> matchesFilter(student.getGender(), gender))
+                .toList();
+
+        List<Long> studentIds = students.stream().map(Student::getId).toList();
+        PlatformMetricContext metricContext = loadPlatformMetricContext(studentIds);
+        Map<Long, StudentOverallScore> overallScores = studentOverallScoreRepository.findAllById(studentIds)
+                .stream()
+                .collect(Collectors.toMap(StudentOverallScore::getStudentId, score -> score));
         List<LeaderboardRowDto> rows = students.stream()
-                .map(this::mapStudentToRowDto)
+                .map(student -> mapStudentToRowDto(student, overallScores.get(student.getId()), metricContext))
                 .collect(Collectors.toList());
 
         // Sort based on requested platform metric
         Comparator<LeaderboardRowDto> comparator = getPlatformComparator(viewType, sortBy);
-        rows.sort(comparator);
-
-        // Assign ordinal rank for the entire cohort BEFORE search query filtering
-        for (int i = 0; i < rows.size(); i++) {
-            rows.get(i).setRank(i + 1L);
-        }
-
-        // Apply search query filtering after true cohort rank is established
         if (query != null && !query.isBlank()) {
-            String q = query.trim().toLowerCase();
-            rows = rows.stream().filter(s ->
-                (s.getName() != null && s.getName().toLowerCase().contains(q))
-                || (s.getRollNo() != null && s.getRollNo().toLowerCase().contains(q))
-                || (s.getLeetcodeId() != null && s.getLeetcodeId().toLowerCase().contains(q))
+            String normalizedQuery = query.trim().toLowerCase();
+            rows = rows.stream().filter(student ->
+                    (student.getName() != null && student.getName().toLowerCase().contains(normalizedQuery))
+                    || (student.getRollNo() != null && student.getRollNo().toLowerCase().contains(normalizedQuery))
+                    || (student.getLeetcodeId() != null && student.getLeetcodeId().toLowerCase().contains(normalizedQuery))
             ).collect(Collectors.toList());
         }
-
+        rows.sort(comparator.thenComparing(
+                LeaderboardRowDto::getRollNo,
+                Comparator.nullsLast(String.CASE_INSENSITIVE_ORDER)
+        ));
+        for (int index = 0; index < rows.size(); index++) {
+            rows.get(index).setRank(index + 1L);
+        }
         return rows;
+    }
+
+    private boolean matchesFilter(String value, String filter) {
+        return filter == null || filter.isBlank() || "All".equalsIgnoreCase(filter)
+                || (value != null && value.equalsIgnoreCase(filter));
     }
 
     private Comparator<LeaderboardRowDto> getPlatformComparator(String viewType, String sortBy) {
         if ("leetcode".equalsIgnoreCase(viewType)) {
             if ("solved".equalsIgnoreCase(sortBy) || "lc_solved".equalsIgnoreCase(sortBy)) {
-                return Comparator.comparing(LeaderboardRowDto::getLcSolvedTotal, Comparator.nullsLast(Comparator.reverseOrder()));
+                return (a, b) -> comparePositiveMetrics(a.getLcSolvedTotal(), b.getLcSolvedTotal(), false);
             }
             if ("rating".equalsIgnoreCase(sortBy) || "lc_rating".equalsIgnoreCase(sortBy)) {
-                return Comparator.comparing(LeaderboardRowDto::getLcContestRating, Comparator.nullsLast(Comparator.reverseOrder()));
+                return (a, b) -> comparePositiveMetrics(a.getLcContestRating(), b.getLcContestRating(), false);
             }
             if ("contests".equalsIgnoreCase(sortBy) || "lc_contests".equalsIgnoreCase(sortBy)) {
-                return Comparator.comparing(LeaderboardRowDto::getLcContestsAttended, Comparator.nullsLast(Comparator.reverseOrder()));
+                return (a, b) -> comparePositiveMetrics(a.getLcContestsAttended(), b.getLcContestsAttended(), false);
             }
             // Default: global rank ASC, unranked students (> 0 check) sort to the bottom
             return (a, b) -> {
@@ -257,7 +330,7 @@ public class LeaderboardService {
 
         if ("pgp".equalsIgnoreCase(viewType)) {
             if ("solved".equalsIgnoreCase(sortBy) || "pgp_solved".equalsIgnoreCase(sortBy)) {
-                return Comparator.comparing(LeaderboardRowDto::getPgpProgramsSolved, Comparator.nullsLast(Comparator.reverseOrder()));
+                return (a, b) -> comparePositiveMetrics(a.getPgpProgramsSolved(), b.getPgpProgramsSolved(), false);
             }
             if ("pgp_rank".equalsIgnoreCase(sortBy)) {
                 return (a, b) -> {
@@ -271,12 +344,15 @@ public class LeaderboardService {
                 };
             }
             // Default: points DESC
-            return Comparator.comparing(LeaderboardRowDto::getPgpPoints, Comparator.nullsLast(Comparator.reverseOrder()));
+            return (a, b) -> comparePositiveMetrics(a.getPgpPoints(), b.getPgpPoints(), false);
         }
 
         if ("weekly".equalsIgnoreCase(viewType)) {
             if ("weekly_code".equalsIgnoreCase(sortBy)) {
-                return Comparator.comparing(LeaderboardRowDto::getWeeklyCodeScore, Comparator.nullsLast(Comparator.reverseOrder()));
+                return (a, b) -> comparePositiveMetrics(a.getWeeklyCodeScore(), b.getWeeklyCodeScore(), false);
+            }
+            if ("weekly_mcq".equalsIgnoreCase(sortBy)) {
+                return (a, b) -> comparePositiveMetrics(a.getWeeklyMcqScore(), b.getWeeklyMcqScore(), false);
             }
             if ("weekly_rank".equalsIgnoreCase(sortBy)) {
                 return (a, b) -> {
@@ -289,10 +365,20 @@ public class LeaderboardService {
                     return sB.compareTo(sA);
                 };
             }
-            return Comparator.comparing(LeaderboardRowDto::getWeeklyScore, Comparator.nullsLast(Comparator.reverseOrder()));
+            return (a, b) -> comparePositiveMetrics(a.getWeeklyScore(), b.getWeeklyScore(), false);
         }
 
         return Comparator.comparing(LeaderboardRowDto::getOverallScore, Comparator.nullsLast(Comparator.reverseOrder()));
+    }
+
+    private static int comparePositiveMetrics(Number left, Number right, boolean ascending) {
+        boolean hasLeft = left != null && left.doubleValue() > 0;
+        boolean hasRight = right != null && right.doubleValue() > 0;
+        if (!hasLeft && !hasRight) return 0;
+        if (!hasLeft) return 1;
+        if (!hasRight) return -1;
+        int comparison = Double.compare(left.doubleValue(), right.doubleValue());
+        return ascending ? comparison : -comparison;
     }
 
     // =========================================================================
@@ -300,6 +386,21 @@ public class LeaderboardService {
     // =========================================================================
 
     private LeaderboardRowDto mapRankRecordToRowDto(LeaderboardRankRecord record) {
+        return mapRankRecordToRowDto(record, loadPlatformMetricContext(List.of(record.getStudentId())));
+    }
+
+    private List<LeaderboardRowDto> mapRankRecordsToRowDtos(List<? extends LeaderboardRankRecord> records) {
+        List<Long> studentIds = records.stream().map(LeaderboardRankRecord::getStudentId).toList();
+        PlatformMetricContext metricContext = loadPlatformMetricContext(studentIds);
+        return records.stream()
+                .map(record -> mapRankRecordToRowDto(record, metricContext))
+                .toList();
+    }
+
+    private LeaderboardRowDto mapRankRecordToRowDto(
+            LeaderboardRankRecord record,
+            PlatformMetricContext metricContext
+    ) {
         LeaderboardRowDto dto = new LeaderboardRowDto();
         dto.setId(record.getStudentId());
         dto.setRank(record.getRank());
@@ -315,13 +416,14 @@ public class LeaderboardService {
         dto.setOverallScore(record.getOverallScore());
         dto.setCompositeScore(record.getOverallScore() != null ? record.getOverallScore().longValue() : 0L);
         dto.setCategory(record.getCategory());
+        dto.setSrGlobalRank(record.getSrGlobalRank());
 
         if (record instanceof RankClassTopper classTopper) {
             dto.setClassSize(classTopper.getClassSize());
             dto.setPercentile(classTopper.getPercentile());
         }
 
-        attachStudentPlatformMetrics(dto, record.getStudentId());
+        attachStudentPlatformMetrics(dto, record.getStudentId(), metricContext);
         return dto;
     }
 
@@ -338,12 +440,17 @@ public class LeaderboardService {
         dto.setOverallScore(score.getOverallScore());
         dto.setCompositeScore(score.getOverallScore() != null ? score.getOverallScore().longValue() : 0L);
         dto.setCategory(score.getCategory());
+        dto.setSrGlobalRank(score.getSrGlobalRank());
 
         attachStudentPlatformMetrics(dto, score.getStudentId());
         return dto;
     }
 
-    private LeaderboardRowDto mapStudentToRowDto(Student s) {
+    private LeaderboardRowDto mapStudentToRowDto(
+            Student s,
+            StudentOverallScore score,
+            PlatformMetricContext metricContext
+    ) {
         LeaderboardRowDto dto = new LeaderboardRowDto();
         dto.setId(s.getId());
         dto.setRollNo(s.getRegisterNumber());
@@ -354,21 +461,31 @@ public class LeaderboardService {
         dto.setAcademicYear(s.getAcademicYear());
         dto.setGender(s.getGender());
 
-        // Fetch overall score from view if available
-        studentOverallScoreRepository.findById(s.getId()).ifPresent(score -> {
+        if (score != null) {
             dto.setOverallScore(score.getOverallScore());
             dto.setCompositeScore(score.getOverallScore() != null ? score.getOverallScore().longValue() : 0L);
             dto.setCategory(score.getCategory());
-        });
+        }
 
-        attachStudentPlatformMetrics(dto, s.getId());
+        attachStudentPlatformMetrics(dto, s.getId(), metricContext);
+        dto.setSrGlobalRank(dto.getPgpSkillrackRank());
         return dto;
     }
 
     private void attachStudentPlatformMetrics(LeaderboardRowDto dto, Long studentId) {
         if (studentId == null) return;
+        attachStudentPlatformMetrics(dto, studentId, loadPlatformMetricContext(List.of(studentId)));
+    }
 
-        List<PlatformPerformance> perfList = platformPerformanceRepository.findByStudentId(studentId);
+    private void attachStudentPlatformMetrics(
+            LeaderboardRowDto dto,
+            Long studentId,
+            PlatformMetricContext metricContext
+    ) {
+        if (studentId == null) return;
+
+        List<PlatformPerformance> perfList = metricContext.performanceByStudent()
+                .getOrDefault(studentId, List.of());
         for (PlatformPerformance perf : perfList) {
             if (perf.getCodingPlatform() == null) continue;
             String platform = perf.getCodingPlatform().getPlatformName();
@@ -378,8 +495,10 @@ public class LeaderboardService {
                 dto.setLcContestRating(perf.getContestRating() != null ? perf.getContestRating() : perf.getRating());
                 dto.setLcGlobalRank(perf.getGlobalRank());
 
-                platformAccountRepository.findByStudentIdAndPlatformId(studentId, perf.getCodingPlatform().getId())
-                        .ifPresent(acc -> dto.setLeetcodeId(acc.getPlatformUsername()));
+                PlatformAccount account = metricContext.accountsByStudent()
+                        .getOrDefault(studentId, Map.of())
+                        .get(perf.getCodingPlatform().getId());
+                if (account != null) dto.setLeetcodeId(account.getPlatformUsername());
             } else if ("SkillRack".equalsIgnoreCase(platform)) {
                 dto.setPgpProgramsSolved(perf.getProblemsSolved());
                 if (perf.getRating() != null) dto.setPgpPoints(perf.getRating().intValue());
@@ -393,15 +512,45 @@ public class LeaderboardService {
         }
 
         // Decoupled Weekly Assessment lookup from assessments table
-        assessmentRepository.findTopByStudentIdOrderByAssessmentDateDescIdDesc(studentId)
-                .ifPresent(ass -> {
-                    if (ass.getScore() != null) dto.setWeeklyScore(ass.getScore().intValue());
-                    if (ass.getRating() != null) dto.setWeeklyCodeScore(ass.getRating().intValue());
-                    if (ass.getMcqScore() != null) dto.setWeeklyMcqScore(ass.getMcqScore().intValue());
-                    if (ass.getRank() != null) dto.setWeeklyRank(ass.getRank().intValue());
-                    dto.setWeeklyTestName(ass.getAssessmentName());
-                });
+        Assessment assessment = metricContext.latestAssessmentByStudent().get(studentId);
+        if (assessment != null) {
+            if (assessment.getScore() != null) dto.setWeeklyScore(assessment.getScore().intValue());
+            if (assessment.getRating() != null) dto.setWeeklyCodeScore(assessment.getRating().intValue());
+            if (assessment.getMcqScore() != null) dto.setWeeklyMcqScore(assessment.getMcqScore().intValue());
+            if (assessment.getRank() != null) dto.setWeeklyRank(assessment.getRank().intValue());
+            dto.setWeeklyTestName(assessment.getAssessmentName());
+        }
     }
+
+    private PlatformMetricContext loadPlatformMetricContext(Collection<Long> studentIds) {
+        if (studentIds.isEmpty()) {
+            return new PlatformMetricContext(Map.of(), Map.of(), Map.of());
+        }
+
+        Map<Long, List<PlatformPerformance>> performances = platformPerformanceRepository
+                .findByStudentIdIn(studentIds)
+                .stream()
+                .collect(Collectors.groupingBy(performance -> performance.getStudent().getId()));
+        Map<Long, Map<Integer, PlatformAccount>> accounts = platformAccountRepository
+                .findByStudentIdIn(studentIds)
+                .stream()
+                .collect(Collectors.groupingBy(
+                        account -> account.getStudent().getId(),
+                        Collectors.toMap(account -> account.getPlatform().getId(), account -> account)
+                ));
+        Map<Long, Assessment> latestAssessments = new HashMap<>();
+        for (Assessment assessment : assessmentRepository
+                .findByStudentIdInOrderByAssessmentDateDescIdDesc(studentIds)) {
+            latestAssessments.putIfAbsent(assessment.getStudent().getId(), assessment);
+        }
+        return new PlatformMetricContext(performances, accounts, latestAssessments);
+    }
+
+    private record PlatformMetricContext(
+            Map<Long, List<PlatformPerformance>> performanceByStudent,
+            Map<Long, Map<Integer, PlatformAccount>> accountsByStudent,
+            Map<Long, Assessment> latestAssessmentByStudent
+    ) {}
 
     // =========================================================================
     // 5. Utility Helpers

@@ -81,8 +81,8 @@ export function Podium({ top3, activeTab = 'leetcode', onSelectStudent, soundEna
       );
     }
 
-    // Institutional Topper Views (College, Year, Dept, Class)
-    if (['college', 'year', 'department', 'dept_year', 'class', 'overall'].includes(activeTab)) {
+    // Institutional Topper Views (College, Year, Dept)
+    if (['college', 'year', 'department', 'dept_year', 'overall'].includes(activeTab)) {
       const compScore = student.overallScore != null ? Number(student.overallScore) : (student.compositeScore ?? calculateCompositeScore(student));
       const lcSolved = student.leetcode?.solvedTotal ?? student.lcSolvedTotal ?? 0;
       const pgpPts = student.pgp?.points ?? student.pgpPoints ?? 0;

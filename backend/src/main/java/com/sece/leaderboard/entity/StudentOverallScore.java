@@ -45,6 +45,9 @@ public class StudentOverallScore {
     @Column(name = "gender")
     private String gender;
 
+    @Column(name = "sr_global_rank")
+    private Long srGlobalRank;
+
     public StudentOverallScore() {}
 
     public Long getStudentId() {
@@ -117,5 +120,13 @@ public class StudentOverallScore {
 
     public void setGender(String gender) {
         this.gender = gender;
+    }
+
+    public Long getSrGlobalRank() {
+        return srGlobalRank;
+    }
+
+    public void setSrGlobalRank(Long srGlobalRank) {
+        this.srGlobalRank = srGlobalRank;
     }
 }

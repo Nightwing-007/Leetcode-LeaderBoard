@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { X, Trophy, Award, Flame, Star, Play, Pause, Users, Zap } from 'lucide-react';
 import confetti from 'canvas-confetti';
 import { COLLEGE_DEPARTMENTS, COLLEGE_BATCHES, calculateCompositeScore } from '../data/sampleData';
+import { aggregateDepartmentStrength } from '../utils/analyticsAggregator';
 
 export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) {
   const [activeSlide, setActiveSlide] = useState(0);
@@ -9,6 +10,31 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
   const [progress, setProgress] = useState(0);
 
   const SLIDE_DURATION = 9000;
+
+  useEffect(() => {
+    const root = document.documentElement;
+    const body = document.body;
+    const previousRootStyles = {
+      overflow: root.style.overflow,
+      height: root.style.height
+    };
+    const previousBodyStyles = {
+      overflow: body.style.overflow,
+      height: body.style.height
+    };
+
+    root.style.overflow = 'hidden';
+    root.style.height = '100dvh';
+    body.style.overflow = 'hidden';
+    body.style.height = '100dvh';
+
+    return () => {
+      root.style.overflow = previousRootStyles.overflow;
+      root.style.height = previousRootStyles.height;
+      body.style.overflow = previousBodyStyles.overflow;
+      body.style.height = previousBodyStyles.height;
+    };
+  }, []);
 
   // Helper score calculation - seamlessly prioritize Postgres View/Composite scores
   const getStudentScore = (s) => {
@@ -72,7 +98,19 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
     return pb - pa;
   }).slice(0, 6);
 
-  const TOTAL_SLIDES = 5;
+  const departmentStrength = aggregateDepartmentStrength(students);
+  const departmentTierRanking = [...departmentStrength].sort((a, b) =>
+    b.eliteSpecialistPercentage - a.eliteSpecialistPercentage
+    || b.eliteSpecialistCount - a.eliteSpecialistCount
+    || a.department.localeCompare(b.department)
+  );
+  const departmentSolvedRanking = [...departmentStrength].sort((a, b) =>
+    b.averageSolved - a.averageSolved
+    || b.totalSolved - a.totalSolved
+    || a.department.localeCompare(b.department)
+  );
+
+  const TOTAL_SLIDES = 7;
 
   // Slide timer step
   useEffect(() => {
@@ -119,9 +157,10 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
         {/* Navigation Controls */}
         <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
           <div style={{ display: 'flex', gap: '0.5rem', background: 'rgba(255,255,255,0.18)', padding: '0.4rem 0.9rem', borderRadius: '30px' }}>
-            {[0, 1, 2, 3, 4].map(idx => (
+            {Array.from({ length: TOTAL_SLIDES }, (_, idx) => idx).map(idx => (
               <button
                 key={idx}
+                aria-label={`Go to slide ${idx + 1}`}
                 onClick={() => { setActiveSlide(idx); setProgress(0); }}
                 style={{
                   width: idx === activeSlide ? '30px' : '12px',
@@ -138,6 +177,7 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
 
           <button
             className="btn btn-navy"
+            aria-label={isPlaying ? 'Pause slideshow' : 'Play slideshow'}
             style={{ padding: '0.45rem 0.8rem', background: 'rgba(255,255,255,0.2)', border: 'none', color: '#FFF' }}
             onClick={() => setIsPlaying(!isPlaying)}
           >
@@ -146,6 +186,7 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
 
           <button
             className="btn btn-navy"
+            aria-label="Close Smart TV mode"
             style={{ padding: '0.45rem 0.8rem', background: 'rgba(255,255,255,0.2)', border: 'none', color: '#FFF' }}
             onClick={onCloseTvMode}
           >
@@ -155,16 +196,16 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
       </div>
 
       {/* Slide Progress Bar */}
-      <div style={{ height: '4px', background: 'rgba(255,255,255,0.15)', width: '100%' }}>
+      <div style={{ height: '3px', background: 'rgba(255,255,255,0.15)', width: '100%' }}>
         <div style={{ height: '100%', width: `${progress}%`, background: '#FFB800', transition: 'width 0.1s linear' }} />
       </div>
 
       {/* Main Slide Content */}
-      <div className="tv-content-container" style={{ padding: '2rem 3rem', flex: 1, overflowY: 'auto' }}>
+      <div className="tv-content-container">
         {/* Slide 0: Top 10 Hall of Fame Overall */}
         {activeSlide === 0 && (
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
+          <div className="tv-slide tv-slide-overall">
+            <div className="tv-slide-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <Trophy size={32} color="#D99B00" />
                 <h2 style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--sece-navy-900)', margin: 0 }}>
@@ -176,7 +217,7 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
               </span>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
+            <div className="tv-card-grid tv-card-grid-ten">
               {top10.map((st, idx) => (
                 <div key={st.rollNo || idx} className="stat-card" style={{ padding: '1rem 1.5rem', display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
                   <div style={{ display: 'flex', alignItems: 'center', gap: '1rem' }}>
@@ -206,8 +247,8 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
 
         {/* Slide 1: Last Week's Weekly Assessment Toppers (SkillRack) */}
         {activeSlide === 1 && (
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
+          <div className="tv-slide tv-slide-weekly">
+            <div className="tv-slide-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem', flexWrap: 'wrap', gap: '0.75rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <Zap size={32} color="#FFB800" />
                 <div>
@@ -236,7 +277,7 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
                 </p>
               </div>
             ) : (
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(2, 1fr)', gap: '1rem' }}>
+              <div className="tv-card-grid tv-card-grid-ten">
                 {top10Weekly.map((st, idx) => {
                   const score = st.weeklyAssessment?.score ?? st.weeklyScore ?? 0;
                   const codeScore = st.weeklyAssessment?.codeScore ?? st.weeklyCodeScore ?? 0;
@@ -299,15 +340,15 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
 
         {/* Slide 2: Department Champions */}
         {activeSlide === 2 && (
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem' }}>
+          <div className="tv-slide tv-slide-departments">
+            <div className="tv-slide-heading" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem' }}>
               <Award size={32} color="var(--sece-navy-700)" />
               <h2 style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--sece-navy-900)' }}>
                 Department Toppers • Benchmark Leaders
               </h2>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1.25rem' }}>
+            <div className="tv-card-grid tv-card-grid-departments">
               {deptChampions.map(({ dept, student }) => (
                 <div key={dept} className="stat-card" style={{ flexDirection: 'column', alignItems: 'flex-start', padding: '1.25rem' }}>
                   <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', marginBottom: '0.75rem' }}>
@@ -332,20 +373,20 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
 
         {/* Slide 3: Program Solvers & Titans */}
         {activeSlide === 3 && (
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem' }}>
+          <div className="tv-slide tv-slide-titans">
+            <div className="tv-slide-heading" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem' }}>
               <Flame size={32} color="#DC2626" />
               <h2 style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--sece-navy-900)' }}>
                 Coding Titans • Maximum Programs Solved
               </h2>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1.25rem' }}>
+            <div className="tv-card-grid tv-card-grid-six">
               {sortedTitans.map((st, idx) => {
                 const solved = st.pgp?.programsSolved ?? st.pgpProgramsSolved ?? (st.leetcode?.solvedTotal ?? st.lcSolvedTotal ?? 0);
                 const pts = st.pgp?.points ?? st.pgpPoints ?? (st.leetcode?.contestRating ?? st.lcContestRating ?? 0);
                 return (
-                  <div key={st.rollNo || idx} className="stat-card" style={{ flexDirection: 'column', alignItems: 'flex-start', padding: '1.25rem' }}>
+                  <div key={st.rollNo || idx} className="stat-card tv-titan-card" style={{ flexDirection: 'column', alignItems: 'flex-start', padding: '1.25rem' }}>
                     <div style={{ display: 'flex', justifyContent: 'space-between', width: '100%', marginBottom: '0.5rem' }}>
                       <span className={`rank-pill rank-${idx < 3 ? idx + 1 : 'other'}`}>#{idx + 1}</span>
                       <span className="badge-dept">{st.department}</span>
@@ -365,17 +406,17 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
 
         {/* Slide 4: Batch Leaders */}
         {activeSlide === 4 && (
-          <div>
-            <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem' }}>
+          <div className="tv-slide tv-slide-batches">
+            <div className="tv-slide-heading" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem' }}>
               <Star size={32} color="#D99B00" />
               <h2 style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--sece-navy-900)' }}>
                 Batch Champions • Academic Cohorts
               </h2>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '1.5rem' }}>
+            <div className="tv-card-grid tv-card-grid-batches">
               {batchToppers.map(({ batch, student }) => (
-                <div key={batch} className="stat-card" style={{ flexDirection: 'column', padding: '1.75rem', alignItems: 'center', textAlign: 'center' }}>
+                <div key={batch} className="stat-card tv-batch-card" style={{ flexDirection: 'column', padding: '1.75rem', alignItems: 'center', textAlign: 'center' }}>
                   <div className="avatar-circle" style={{ width: '64px', height: '64px', fontSize: '1.75rem', marginBottom: '1rem' }}>
                     {student.name ? student.name.charAt(0) : 'S'}
                   </div>
@@ -387,6 +428,59 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
                       {getStudentDisplayStat(student)}
                     </div>
                   </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Slide 5: Department Category Tiers, normalized by cohort strength */}
+        {activeSlide === 5 && (
+          <div className="tv-slide tv-slide-department-metrics">
+            <div className="tv-slide-heading">
+              <Award size={32} color="#D99B00" />
+              <h2>Department Category Tiers • Elites &amp; Specialists</h2>
+            </div>
+            <div className="tv-card-grid tv-card-grid-department-metrics">
+              {departmentTierRanking.map((department, index) => (
+                <div key={department.department} className="stat-card tv-department-metric-card">
+                  <div className="tv-department-metric-heading">
+                    <span className={`rank-pill rank-${index < 3 ? index + 1 : 'other'}`}>#{index + 1}</span>
+                    <span className="badge-dept">{department.department}</span>
+                  </div>
+                  <strong className="tv-department-metric-primary">
+                    {department.eliteSpecialistPercentage.toFixed(1)}%
+                  </strong>
+                  <span className="tv-department-metric-secondary">
+                    {department.eliteSpecialistCount} / {department.totalStudents} students
+                    {' • '}{department.Elite}E • {department.Specialist}S
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Slide 6: Department average coding problems, normalized by cohort strength */}
+        {activeSlide === 6 && (
+          <div className="tv-slide tv-slide-department-metrics">
+            <div className="tv-slide-heading">
+              <Flame size={32} color="#DC2626" />
+              <h2>Avg. Coding Problems Solved by Dept</h2>
+            </div>
+            <div className="tv-card-grid tv-card-grid-department-metrics">
+              {departmentSolvedRanking.map((department, index) => (
+                <div key={department.department} className="stat-card tv-department-metric-card">
+                  <div className="tv-department-metric-heading">
+                    <span className={`rank-pill rank-${index < 3 ? index + 1 : 'other'}`}>#{index + 1}</span>
+                    <span className="badge-dept">{department.department}</span>
+                  </div>
+                  <strong className="tv-department-metric-primary">
+                    {department.averageSolved.toLocaleString(undefined, { maximumFractionDigits: 1 })} / student
+                  </strong>
+                  <span className="tv-department-metric-secondary">
+                    {department.totalSolved.toLocaleString()} total • {department.totalStudents} students
+                  </span>
                 </div>
               ))}
             </div>

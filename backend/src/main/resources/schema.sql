@@ -322,7 +322,8 @@ weekly_scores AS (
         MAX(wpp.normalized_score) FILTER (WHERE UPPER(cp.platform_name) = 'SKILLRACK') AS score_sr,
         MAX(wpp.normalized_score) FILTER (WHERE UPPER(cp.platform_name) = 'ATCODER') AS score_ac,
         MAX(wpp.global_rank) FILTER (WHERE UPPER(cp.platform_name) = 'LEETCODE') AS lc_global_rank,
-        MAX(wpp.rating) FILTER (WHERE UPPER(cp.platform_name) = 'SKILLRACK') AS sr_points
+        MAX(wpp.rating) FILTER (WHERE UPPER(cp.platform_name) = 'SKILLRACK') AS sr_points,
+        MAX(wpp.global_rank) FILTER (WHERE UPPER(cp.platform_name) = 'SKILLRACK') AS sr_global_rank
     FROM students s
     LEFT JOIN latest_active_week lw ON TRUE
     LEFT JOIN weekly_platform_performance wpp
@@ -383,6 +384,7 @@ scored AS (
         COALESCE(s.gender, 'Male') AS gender,
         ws.lc_global_rank,
         ws.sr_points,
+        ws.sr_global_rank,
         CASE
             WHEN ws.score_lc IS NULL
                 AND ws.score_cf IS NULL
@@ -415,6 +417,7 @@ final_scores AS (
         gender,
         lc_global_rank,
         sr_points,
+        sr_global_rank,
         ROUND(overall_score::numeric, 2) AS overall_score
     FROM scored
 )
@@ -436,14 +439,15 @@ SELECT
         ELSE 'Starter'
     END AS category,
     lc_global_rank,
-    sr_points
+    sr_points,
+    sr_global_rank
 FROM final_scores;
 
 CREATE VIEW v_rank_college_toppers AS
 SELECT
     RANK() OVER (ORDER BY overall_score DESC NULLS LAST) AS rank,
     student_id, register_number, name, department, academic_year, section, gender,
-    overall_score, category, lc_global_rank, sr_points
+    overall_score, category, lc_global_rank, sr_points, sr_global_rank
 FROM v_student_overall_scores
 ORDER BY rank ASC, overall_score DESC NULLS LAST, lc_global_rank ASC NULLS LAST,
          sr_points DESC NULLS LAST, register_number ASC;
@@ -452,7 +456,7 @@ CREATE VIEW v_rank_year_toppers AS
 SELECT
     RANK() OVER (PARTITION BY academic_year ORDER BY overall_score DESC NULLS LAST) AS rank,
     student_id, register_number, name, department, academic_year, section, gender,
-    overall_score, category, lc_global_rank, sr_points
+    overall_score, category, lc_global_rank, sr_points, sr_global_rank
 FROM v_student_overall_scores
 ORDER BY rank ASC, overall_score DESC NULLS LAST, lc_global_rank ASC NULLS LAST,
          sr_points DESC NULLS LAST, register_number ASC;
@@ -461,7 +465,7 @@ CREATE VIEW v_rank_department_toppers AS
 SELECT
     RANK() OVER (PARTITION BY department ORDER BY overall_score DESC NULLS LAST) AS rank,
     student_id, register_number, name, department, academic_year, section, gender,
-    overall_score, category, lc_global_rank, sr_points
+    overall_score, category, lc_global_rank, sr_points, sr_global_rank
 FROM v_student_overall_scores
 ORDER BY rank ASC, overall_score DESC NULLS LAST, lc_global_rank ASC NULLS LAST,
          sr_points DESC NULLS LAST, register_number ASC;
@@ -470,7 +474,7 @@ CREATE VIEW v_rank_department_year_toppers AS
 SELECT
     RANK() OVER (PARTITION BY department, academic_year ORDER BY overall_score DESC NULLS LAST) AS rank,
     student_id, register_number, name, department, academic_year, section, gender,
-    overall_score, category, lc_global_rank, sr_points
+    overall_score, category, lc_global_rank, sr_points, sr_global_rank
 FROM v_student_overall_scores
 ORDER BY rank ASC, overall_score DESC NULLS LAST, lc_global_rank ASC NULLS LAST,
          sr_points DESC NULLS LAST, register_number ASC;
@@ -481,28 +485,28 @@ WITH ranked_classes AS (
         RANK() OVER (PARTITION BY department, academic_year, section ORDER BY overall_score DESC NULLS LAST) AS class_rank,
         COUNT(*) OVER (PARTITION BY department, academic_year, section) AS class_size,
         student_id, register_number, name, department, academic_year, section, gender,
-        overall_score, category, lc_global_rank, sr_points
+        overall_score, category, lc_global_rank, sr_points, sr_global_rank
     FROM v_student_overall_scores
 )
 SELECT
     class_rank, student_id, register_number, name, department, academic_year, section, gender,
     overall_score, category, class_size,
     ROUND(((class_size - class_rank) / NULLIF(class_size::numeric, 0)) * 100, 2) AS percentile,
-    lc_global_rank, sr_points
+    lc_global_rank, sr_points, sr_global_rank
 FROM ranked_classes
 ORDER BY class_rank ASC, overall_score DESC NULLS LAST, lc_global_rank ASC NULLS LAST,
          sr_points DESC NULLS LAST, register_number ASC;
 
 CREATE VIEW v_rank_dept_toppers AS
 SELECT rank, student_id, register_number, name, department, academic_year, section, gender,
-       overall_score, category, lc_global_rank, sr_points
+       overall_score, category, lc_global_rank, sr_points, sr_global_rank
 FROM v_rank_department_toppers
 ORDER BY rank ASC, overall_score DESC NULLS LAST, lc_global_rank ASC NULLS LAST,
          sr_points DESC NULLS LAST, register_number ASC;
 
 CREATE VIEW v_rank_dept_year_toppers AS
 SELECT rank, student_id, register_number, name, department, academic_year, section, gender,
-       overall_score, category, lc_global_rank, sr_points
+       overall_score, category, lc_global_rank, sr_points, sr_global_rank
 FROM v_rank_department_year_toppers
-ORDER BY rank ASC, overall_score DESC NULLS LAST, lc_global_rank ASC NULLS LAST,
+ORDER BY rank ASC, academic_year ASC, overall_score DESC NULLS LAST, lc_global_rank ASC NULLS LAST,
          sr_points DESC NULLS LAST, register_number ASC;

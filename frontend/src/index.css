@@ -506,6 +506,19 @@ h1, h2, h3, h4, h5, h6 {
   margin-bottom: 2rem;
 }
 
+.cohort-stats-grid {
+  grid-template-columns: repeat(12, minmax(0, 1fr));
+  align-items: stretch;
+}
+
+.cohort-stats-grid .stat-card:nth-child(-n + 4) {
+  grid-column: span 3;
+}
+
+.cohort-stats-grid .stat-card:nth-child(n + 5) {
+  grid-column: span 4;
+}
+
 .stat-card {
   background: var(--bg-card);
   border: 1px solid var(--border-color);
@@ -1718,6 +1731,339 @@ tr:hover .badge-dept {
   animation: slideIn 0.5s ease-out;
 }
 
+.tv-broadcast-overlay {
+  inset: 0;
+  width: 100%;
+  height: 100vh;
+  height: 100dvh;
+  box-sizing: border-box;
+  display: grid;
+  grid-template-rows: auto 3px minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr);
+  justify-content: stretch;
+  align-content: stretch;
+  overflow: hidden;
+}
+
+.app-root.tv-mode-active {
+  height: 100vh;
+  height: 100dvh;
+  min-height: 100vh;
+  min-height: 100dvh;
+  overflow: hidden;
+}
+
+.app-root.tv-mode-active > :not(.tv-broadcast-overlay) {
+  display: none !important;
+}
+
+.tv-header {
+  min-width: 0;
+  padding: clamp(0.55rem, 1.5vh, 1.1rem) clamp(0.75rem, 2.2vw, 2.5rem);
+  gap: clamp(0.5rem, 1.5vw, 1.5rem);
+}
+
+.tv-logo-group {
+  min-width: 0;
+  gap: clamp(0.5rem, 1.2vw, 1.25rem);
+}
+
+.tv-logo-group h1 {
+  font-size: clamp(1rem, 1.9vw, 1.8rem) !important;
+  line-height: 1.1;
+}
+
+.tv-logo-group p {
+  font-size: clamp(0.55rem, 0.9vw, 0.95rem) !important;
+  line-height: 1.15;
+  margin: 0.2rem 0 0;
+}
+
+.tv-logo-badge {
+  width: clamp(34px, 5vw, 60px);
+  height: clamp(34px, 5vw, 60px);
+  font-size: clamp(1rem, 2vw, 2rem);
+  flex: 0 0 auto;
+}
+
+.tv-content-container {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  box-sizing: border-box;
+  padding: clamp(0.55rem, 1.8vh, 1.35rem) clamp(0.65rem, 1.8vw, 2rem);
+}
+
+.tv-slide {
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr);
+  gap: clamp(0.35rem, 0.9vh, 0.75rem);
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+}
+
+.tv-slide-heading {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  margin: 0 !important;
+  gap: clamp(0.35rem, 0.8vw, 0.75rem);
+}
+
+.tv-slide-heading h2 {
+  font-size: clamp(0.95rem, 1.9vw, 2rem) !important;
+  line-height: 1.1;
+  margin: 0;
+  padding-bottom: 2px;
+}
+
+.tv-slide-heading svg {
+  width: clamp(18px, 2.3vw, 32px);
+  height: clamp(18px, 2.3vw, 32px);
+  flex: 0 0 auto;
+}
+
+.tv-card-grid {
+  display: grid;
+  min-width: 0;
+  min-height: 0;
+  gap: clamp(0.35rem, 0.8vw, 1rem);
+}
+
+.tv-card-grid-ten {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  grid-template-rows: repeat(5, minmax(0, 1fr));
+}
+
+.tv-card-grid-departments {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+}
+
+.tv-card-grid-six,
+.tv-card-grid-batches,
+.tv-card-grid-department-metrics {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
+}
+
+.tv-card-grid-batches {
+  grid-template-rows: minmax(0, 1fr);
+  align-content: center;
+}
+
+.tv-card-grid-department-metrics {
+  grid-template-rows: repeat(4, minmax(0, 1fr));
+}
+
+.tv-card-grid .stat-card {
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  animation: none;
+  padding: clamp(0.4rem, 1.1vh, 0.8rem) clamp(0.5rem, 1vw, 1rem) !important;
+  gap: clamp(0.35rem, 0.7vw, 0.75rem);
+}
+
+.tv-slide-departments .tv-card-grid .stat-card {
+  row-gap: clamp(0.1rem, 0.35vh, 0.25rem);
+}
+
+.tv-slide-departments .tv-card-grid .stat-card > div:first-child {
+  margin-bottom: 0 !important;
+}
+
+.tv-slide-departments .tv-card-grid .stat-card > div:last-child {
+  padding-top: clamp(0.15rem, 0.35vh, 0.3rem) !important;
+}
+
+.tv-card-grid .stat-card h4 {
+  margin: 0 !important;
+}
+
+.tv-card-grid h3,
+.tv-card-grid h4 {
+  font-size: clamp(0.72rem, 1.15vw, 1.15rem) !important;
+  line-height: 1.1;
+}
+
+.tv-card-grid p {
+  font-size: clamp(0.58rem, 0.75vw, 0.85rem) !important;
+  line-height: 1.1;
+  margin-top: 0.15rem !important;
+  margin-bottom: 0.25rem !important;
+}
+
+.tv-card-grid .rank-pill {
+  padding: 0.2rem 0.5rem !important;
+  font-size: clamp(0.75rem, 1vw, 1.1rem) !important;
+}
+
+.tv-card-grid .avatar-circle {
+  width: clamp(36px, 4vw, 56px) !important;
+  height: clamp(36px, 4vw, 56px) !important;
+  font-size: clamp(1rem, 1.5vw, 1.5rem) !important;
+  margin-bottom: 0.35rem !important;
+}
+
+.tv-card-grid-six .tv-titan-card,
+.tv-card-grid-batches .tv-batch-card {
+  align-self: center;
+  width: 100%;
+  justify-content: space-between;
+  border: 1px solid var(--border-color) !important;
+  border-left: 5px solid var(--sece-gold-500) !important;
+  border-radius: 14px !important;
+  box-shadow: 0 8px 24px rgba(0, 24, 55, 0.14) !important;
+}
+
+.tv-card-grid-six .tv-titan-card {
+  min-height: clamp(170px, 26vh, 260px);
+  max-height: clamp(210px, 32vh, 340px);
+}
+
+.tv-card-grid-batches .tv-batch-card {
+  min-height: clamp(220px, 34vh, 320px);
+  max-height: clamp(280px, 46vh, 420px);
+}
+
+.tv-card-grid-six .tv-titan-card::before,
+.tv-card-grid-batches .tv-batch-card::before {
+  display: none;
+}
+
+.tv-card-grid-department-metrics .tv-department-metric-card {
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  align-items: flex-start;
+  padding: clamp(0.5rem, 1.1vh, 0.85rem) clamp(0.65rem, 1vw, 1rem) !important;
+  border-left: 5px solid var(--sece-gold-500) !important;
+  border-radius: 12px !important;
+  box-shadow: 0 6px 18px rgba(0, 24, 55, 0.12) !important;
+}
+
+.tv-card-grid-department-metrics .tv-department-metric-card::before {
+  display: none;
+}
+
+.tv-department-metric-heading {
+  display: flex;
+  width: 100%;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.35rem;
+}
+
+.tv-department-metric-primary {
+  color: var(--sece-navy-900);
+  font-size: clamp(1rem, 1.5vw, 1.6rem);
+  line-height: 1.1;
+}
+
+.tv-department-metric-secondary {
+  color: var(--text-muted);
+  font-size: clamp(0.65rem, 0.8vw, 0.9rem);
+  line-height: 1.15;
+}
+
+.tv-card-grid-ten .stat-card > div:first-child {
+  min-width: 0;
+}
+
+.tv-card-grid-ten .stat-card > div:last-child {
+  min-width: 0;
+}
+
+.tv-card-grid h3,
+.tv-card-grid h4 {
+  font-size: clamp(0.9rem, 1.25vw, 1.35rem) !important;
+}
+
+.tv-card-grid p {
+  font-size: clamp(0.7rem, 0.9vw, 1rem) !important;
+}
+
+.department-category-controls {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 0.75rem;
+  margin-left: auto;
+}
+
+.department-metric-panels {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 1rem;
+  margin-top: 1rem;
+}
+
+.department-metric-panel {
+  min-width: 0;
+  padding: 1rem;
+  border: 1px solid var(--border-color);
+  border-radius: 14px;
+  background: var(--bg-primary);
+}
+
+.department-metric-panel h4 {
+  margin: 0 0 0.75rem;
+  color: var(--sece-navy-900);
+  font-size: 0.95rem;
+}
+
+.department-metric-panel ol {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0.5rem 1rem;
+  margin: 0;
+  padding-left: 1.5rem;
+}
+
+.department-metric-panel li {
+  min-width: 0;
+  padding: 0.35rem 0;
+  color: var(--text-muted);
+}
+
+.department-metric-name {
+  font-weight: 800;
+  color: var(--text-main);
+}
+
+.department-metric-values {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  margin-top: 0.15rem;
+}
+
+.department-metric-values strong {
+  color: var(--sece-navy-700);
+  font-size: 0.9rem;
+}
+
+.department-metric-values small {
+  color: var(--text-muted);
+  font-size: 0.7rem;
+}
+
+@media (max-width: 768px) {
+  .department-metric-panels {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 480px) {
+  .department-metric-panel ol {
+    grid-template-columns: 1fr;
+  }
+}
+
 @keyframes slideIn {
   from { opacity: 0; transform: translateY(15px); }
   to { opacity: 1; transform: translateY(0); }
@@ -2135,6 +2481,14 @@ tr:hover .badge-dept {
     gap: 0.75rem;
   }
 
+  .cohort-stats-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cohort-stats-grid .stat-card:nth-child(n) {
+    grid-column: span 1;
+  }
+
   .podium-container {
     grid-template-columns: 1fr;
     gap: 1rem;
@@ -2160,6 +2514,10 @@ tr:hover .badge-dept {
 
 @media (max-width: 480px) {
   .stats-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .cohort-stats-grid {
     grid-template-columns: 1fr;
   }
 

@@ -2,6 +2,7 @@ package com.sece.leaderboard.ingestion;
 
 import com.sece.leaderboard.dto.UploadResponseDto;
 import com.sece.leaderboard.dto.BatchUploadResponseDto;
+import com.sece.leaderboard.dto.LeaderboardRowDto;
 import com.sece.leaderboard.entity.PlatformAccount;
 import com.sece.leaderboard.entity.CodingPlatform;
 import com.sece.leaderboard.entity.PlatformPerformance;
@@ -11,7 +12,11 @@ import com.sece.leaderboard.leaderboard.LeaderboardApplication;
 import com.sece.leaderboard.repository.*;
 import com.sece.leaderboard.service.ExcelDatabaseSeeder;
 import com.sece.leaderboard.service.ExcelImportService;
+import com.sece.leaderboard.service.LeaderboardService;
 import com.sece.leaderboard.exception.BatchUploadException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.sece.leaderboard.controller.LeaderboardController;
 import org.apache.poi.ss.usermodel.Row;
 import org.apache.poi.ss.usermodel.Sheet;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
@@ -22,8 +27,11 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.data.domain.PageRequest;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
+import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -36,11 +44,14 @@ import java.time.LocalDate;
 import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(classes = LeaderboardApplication.class)
 class RollingCtImportTest {
 
     @Autowired private ExcelImportService excelImportService;
+    @Autowired private LeaderboardService leaderboardService;
     @Autowired private StudentRepository studentRepository;
     @Autowired private CodingPlatformRepository codingPlatformRepository;
     @Autowired private PlatformAccountRepository platformAccountRepository;
@@ -64,7 +75,7 @@ class RollingCtImportTest {
                 Integer.class
         );
         if (viewCount != null && viewCount > 0) {
-            jdbcTemplate.execute("DROP VIEW v_student_overall_scores");
+            jdbcTemplate.execute("DROP VIEW v_student_overall_scores CASCADE");
         } else {
             jdbcTemplate.execute("DROP TABLE IF EXISTS v_student_overall_scores");
         }
@@ -435,6 +446,84 @@ class RollingCtImportTest {
     }
 
     @Test
+    void skillRackGlobalRankFlowsFromTheViewIntoLeaderboardDtos() throws Exception {
+        assertTrue(importWorkbook(
+                skillRackWorkbook("24CS001", "Ranked Student", 3000, 19378),
+                LocalDate.parse("2026-10-09")
+        ).isSuccess());
+        createScoringView();
+        applySkillRackRankView();
+
+        LeaderboardRowDto row = leaderboardService.getCollegeToppers(PageRequest.of(0, 5))
+                .getContent()
+                .get(0);
+
+        assertEquals(19378L, row.getSrGlobalRank());
+    }
+
+    @Test
+    void yearToppersEndpointRanksAcrossAllAcademicYearsNotDepartments() throws Exception {
+        LocalDate week = LocalDate.parse("2026-10-09");
+        jdbcTemplate.update(
+                "INSERT INTO tracking_weeks (week_id, week_date, is_active) VALUES (?, ?, TRUE)",
+                week.toString(),
+                week
+        );
+        int leetCodeId = platform("LeetCode", 30).getId();
+
+        for (int year = 1; year <= 4; year++) {
+            for (int department = 0; department < 2; department++) {
+                String dept = department == 0 ? "CSE" : "AIDS";
+                Student student = studentRepository.save(new Student(
+                        "YEAR" + year + dept,
+                        "Year " + year + " " + dept,
+                        year,
+                        dept,
+                        "A",
+                        LeaderboardService.inferBatchFromAcademicYear(year)
+                ));
+                jdbcTemplate.update(
+                        "INSERT INTO weekly_platform_performance "
+                                + "(student_id, platform_id, week_id, normalized_score, updated_at) VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP)",
+                        student.getId(),
+                        leetCodeId,
+                        week.toString(),
+                        department == 0 ? new BigDecimal("100.00") : new BigDecimal("80.00")
+                );
+            }
+        }
+
+        createScoringView();
+        applySkillRackRankView();
+
+        MockMvc yearToppersApi = MockMvcBuilders.standaloneSetup(
+                new LeaderboardController(leaderboardService)
+        ).build();
+        JsonNode content = new ObjectMapper().readTree(yearToppersApi.perform(
+                        get("/api/v1/leaderboard/year-toppers").param("size", "50")
+                )
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString())
+                .path("content");
+
+        List<JsonNode> firstByYear = new java.util.ArrayList<>();
+        for (JsonNode row : content) {
+            if (row.path("rank").asLong() == 1) {
+                firstByYear.add(row);
+            }
+        }
+
+        assertEquals(4, firstByYear.size());
+        assertEquals(
+                java.util.Set.of(1, 2, 3, 4),
+                firstByYear.stream().map(row -> row.path("academicYear").asInt())
+                        .collect(java.util.stream.Collectors.toSet())
+        );
+    }
+
+    @Test
     void invalidDigriMarksRollbackWeekAndStudentWrites() throws Exception {
         UploadResponseDto response = importWorkbook(
                 digriWorkbook(101),
@@ -766,6 +855,25 @@ class RollingCtImportTest {
                 "/db/migration/V5__week_level_weight_renormalization.sql")) {
             if (migration == null) {
                 throw new IllegalStateException("V5 scoring view migration is missing from the test classpath.");
+            }
+            jdbcTemplate.execute(new String(migration.readAllBytes(), StandardCharsets.UTF_8));
+        }
+    }
+
+    private void applySkillRackRankView() throws IOException {
+        for (String viewName : List.of(
+                "v_rank_class_toppers",
+                "v_rank_department_year_toppers",
+                "v_rank_department_toppers",
+                "v_rank_year_toppers",
+                "v_rank_college_toppers"
+        )) {
+            jdbcTemplate.execute("DROP TABLE IF EXISTS " + viewName + " CASCADE");
+        }
+        try (var migration = getClass().getResourceAsStream(
+                "/db/migration/V7__expose_skillrack_rank.sql")) {
+            if (migration == null) {
+                throw new IllegalStateException("V7 SkillRack rank migration is missing from the test classpath.");
             }
             jdbcTemplate.execute(new String(migration.readAllBytes(), StandardCharsets.UTF_8));
         }
