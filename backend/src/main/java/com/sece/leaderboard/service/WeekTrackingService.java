@@ -8,6 +8,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDate;
 import java.time.ZonedDateTime;
 import java.util.Collection;
@@ -215,7 +216,7 @@ public class WeekTrackingService {
             if (performance.getGlobalRank() != null && performance.getGlobalRank() > 0) {
                 metricKey = "global_rank";
                 metricValue = BigDecimal.valueOf(performance.getGlobalRank());
-            } else if (performance.getProblemsSolved() != null && performance.getProblemsSolved() > 0) {
+            } else if (performance.getProblemsSolved() != null) {
                 metricKey = "problems_solved";
                 metricValue = BigDecimal.valueOf(performance.getProblemsSolved());
             } else {
@@ -225,7 +226,7 @@ public class WeekTrackingService {
             if (performance.getGlobalRank() != null && performance.getGlobalRank() > 0) {
                 metricKey = "global_rank";
                 metricValue = BigDecimal.valueOf(performance.getGlobalRank());
-            } else if (performance.getRating() != null && performance.getRating().signum() > 0) {
+            } else if (performance.getRating() != null) {
                 metricKey = "points";
                 metricValue = performance.getRating();
             } else {
@@ -235,23 +236,35 @@ public class WeekTrackingService {
             return null;
         }
 
-        return scoreBandRepository.findByPlatformIdAndMetricKeyOrderByNormalizedScoreDesc(
+        List<PlatformScoreBand> anchors = scoreBandRepository.findByPlatformIdAndMetricKeyOrderByThresholdValueAsc(
                         platform.getId(), metricKey
-                ).stream()
-                .filter(band -> matches(band, metricValue))
-                .map(PlatformScoreBand::getNormalizedScore)
-                .findFirst()
-                .orElse(null);
+                );
+        return interpolate(anchors, metricValue);
     }
 
-    private boolean matches(PlatformScoreBand band, BigDecimal value) {
-        int comparison = value.compareTo(band.getThresholdValue());
-        return switch (band.getComparisonOperator()) {
-            case "LTE" -> comparison <= 0;
-            case "GTE" -> comparison >= 0;
-            case "GT" -> comparison > 0;
-            default -> false;
-        };
+    private BigDecimal interpolate(List<PlatformScoreBand> anchors, BigDecimal value) {
+        if (anchors.isEmpty()) {
+            return null;
+        }
+
+        PlatformScoreBand first = anchors.get(0);
+        if (value.compareTo(first.getThresholdValue()) <= 0) {
+            return first.getNormalizedScore().setScale(2, RoundingMode.HALF_UP);
+        }
+
+        for (int i = 1; i < anchors.size(); i++) {
+            PlatformScoreBand lower = anchors.get(i - 1);
+            PlatformScoreBand upper = anchors.get(i);
+            if (value.compareTo(upper.getThresholdValue()) <= 0) {
+                BigDecimal interval = upper.getThresholdValue().subtract(lower.getThresholdValue());
+                BigDecimal scoreDelta = upper.getNormalizedScore().subtract(lower.getNormalizedScore());
+                BigDecimal numerator = lower.getNormalizedScore().multiply(interval)
+                        .add(value.subtract(lower.getThresholdValue()).multiply(scoreDelta));
+                return numerator.divide(interval, 2, RoundingMode.HALF_UP);
+            }
+        }
+
+        return anchors.get(anchors.size() - 1).getNormalizedScore().setScale(2, RoundingMode.HALF_UP);
     }
 
     private WeeklyPerformanceKey keyFor(WeeklyPlatformPerformance performance) {

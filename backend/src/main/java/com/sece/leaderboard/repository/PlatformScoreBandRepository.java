@@ -6,5 +6,5 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 
 public interface PlatformScoreBandRepository extends JpaRepository<PlatformScoreBand, Long> {
-    List<PlatformScoreBand> findByPlatformIdAndMetricKeyOrderByNormalizedScoreDesc(Integer platformId, String metricKey);
+    List<PlatformScoreBand> findByPlatformIdAndMetricKeyOrderByThresholdValueAsc(Integer platformId, String metricKey);
 }

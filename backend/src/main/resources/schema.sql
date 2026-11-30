@@ -252,20 +252,25 @@ CREATE INDEX IF NOT EXISTS idx_students_composite ON students(department, academ
 CREATE INDEX IF NOT EXISTS idx_perf_student_platform ON platform_performance(student_id, platform_id);
 CREATE INDEX IF NOT EXISTS idx_assessments_week_platform ON assessments(week_id, platform_id);
 
+DELETE FROM platform_score_bands
+WHERE platform_id IN (SELECT id FROM coding_platforms WHERE UPPER(platform_name) IN ('LEETCODE', 'SKILLRACK'));
+
 INSERT INTO platform_score_bands (platform_id, metric_key, comparison_operator, threshold_value, normalized_score)
 SELECT cp.id, band.metric_key, band.comparison_operator, band.threshold_value, band.normalized_score
 FROM coding_platforms cp
 CROSS JOIN (VALUES
-    ('global_rank', 'LTE', 125000, 100),
-    ('global_rank', 'LTE', 235000, 75),
-    ('global_rank', 'LTE', 440000, 55),
-    ('global_rank', 'LTE', 730000, 35),
-    ('global_rank', 'GT', 730000, 15),
-    ('problems_solved', 'GTE', 400, 100),
-    ('problems_solved', 'GTE', 235, 75),
-    ('problems_solved', 'GTE', 125, 55),
-    ('problems_solved', 'GTE', 60, 35),
-    ('problems_solved', 'GTE', 0, 15)
+    ('global_rank', 'GTE', 1, 100),
+    ('global_rank', 'GTE', 125000, 80),
+    ('global_rank', 'GTE', 235000, 60),
+    ('global_rank', 'GTE', 440000, 40),
+    ('global_rank', 'GTE', 730000, 20),
+    ('global_rank', 'GTE', 2000000, 5),
+    ('problems_solved', 'GTE', 0, 0),
+    ('problems_solved', 'GTE', 60, 20),
+    ('problems_solved', 'GTE', 125, 40),
+    ('problems_solved', 'GTE', 235, 60),
+    ('problems_solved', 'GTE', 400, 80),
+    ('problems_solved', 'GTE', 800, 100)
 ) AS band(metric_key, comparison_operator, threshold_value, normalized_score)
 WHERE cp.platform_name = 'LeetCode'
 ON CONFLICT (platform_id, metric_key, comparison_operator, threshold_value)
@@ -275,16 +280,18 @@ INSERT INTO platform_score_bands (platform_id, metric_key, comparison_operator, 
 SELECT cp.id, band.metric_key, band.comparison_operator, band.threshold_value, band.normalized_score
 FROM coding_platforms cp
 CROSS JOIN (VALUES
-    ('global_rank', 'LTE', 20000, 100),
-    ('global_rank', 'LTE', 50000, 75),
-    ('global_rank', 'LTE', 100000, 55),
-    ('global_rank', 'LTE', 160000, 35),
-    ('global_rank', 'GT', 160000, 15),
-    ('points', 'GTE', 3500, 100),
-    ('points', 'GTE', 2700, 75),
-    ('points', 'GTE', 1900, 55),
-    ('points', 'GTE', 950, 35),
-    ('points', 'GTE', 0, 15)
+    ('global_rank', 'GTE', 1, 100),
+    ('global_rank', 'GTE', 20000, 80),
+    ('global_rank', 'GTE', 50000, 60),
+    ('global_rank', 'GTE', 100000, 40),
+    ('global_rank', 'GTE', 160000, 20),
+    ('global_rank', 'GTE', 400000, 5),
+    ('points', 'GTE', 0, 0),
+    ('points', 'GTE', 950, 20),
+    ('points', 'GTE', 1900, 40),
+    ('points', 'GTE', 2700, 60),
+    ('points', 'GTE', 3500, 80),
+    ('points', 'GTE', 7500, 100)
 ) AS band(metric_key, comparison_operator, threshold_value, normalized_score)
 WHERE cp.platform_name = 'SkillRack'
 ON CONFLICT (platform_id, metric_key, comparison_operator, threshold_value)
@@ -341,6 +348,30 @@ platform_weights AS (
         COALESCE(MAX(weight_percentage) FILTER (WHERE UPPER(platform_name) = 'DIGRI'), 20.00) AS w_dg
     FROM coding_platforms
 ),
+active_uploaded_platforms AS (
+    SELECT
+        COALESCE(BOOL_OR(score_lc IS NOT NULL), FALSE) AS has_lc,
+        COALESCE(BOOL_OR(score_cf IS NOT NULL), FALSE) AS has_cf,
+        COALESCE(BOOL_OR(score_sr IS NOT NULL), FALSE) AS has_sr,
+        COALESCE(BOOL_OR(score_ac IS NOT NULL), FALSE) AS has_ac,
+        EXISTS (SELECT 1 FROM digri_scores) AS has_dg
+    FROM weekly_scores
+),
+active_weights AS (
+    SELECT
+        ap.has_lc,
+        ap.has_cf,
+        ap.has_sr,
+        ap.has_ac,
+        ap.has_dg,
+        (CASE WHEN ap.has_lc THEN pw.w_lc ELSE 0 END) +
+        (CASE WHEN ap.has_cf THEN pw.w_cf ELSE 0 END) +
+        (CASE WHEN ap.has_sr THEN pw.w_sr ELSE 0 END) +
+        (CASE WHEN ap.has_ac THEN pw.w_ac ELSE 0 END) +
+        (CASE WHEN ap.has_dg THEN pw.w_dg ELSE 0 END) AS active_weight_total
+    FROM active_uploaded_platforms ap
+    CROSS JOIN platform_weights pw
+),
 scored AS (
     SELECT
         s.id AS student_id,
@@ -352,24 +383,26 @@ scored AS (
         COALESCE(s.gender, 'Male') AS gender,
         ws.lc_global_rank,
         ws.sr_points,
-        (
-            COALESCE(ws.score_lc * pw.w_lc, 0) +
-            COALESCE(ws.score_cf * pw.w_cf, 0) +
-            COALESCE(ws.score_sr * pw.w_sr, 0) +
-            COALESCE(ws.score_ac * pw.w_ac, 0) +
-            COALESCE(ds.score_dg * pw.w_dg, 0)
-        ) / NULLIF(
-            (CASE WHEN ws.score_lc IS NOT NULL THEN pw.w_lc ELSE 0 END) +
-            (CASE WHEN ws.score_cf IS NOT NULL THEN pw.w_cf ELSE 0 END) +
-            (CASE WHEN ws.score_sr IS NOT NULL THEN pw.w_sr ELSE 0 END) +
-            (CASE WHEN ws.score_ac IS NOT NULL THEN pw.w_ac ELSE 0 END) +
-            (CASE WHEN ds.score_dg IS NOT NULL THEN pw.w_dg ELSE 0 END),
-            0
-        ) AS overall_score
+        CASE
+            WHEN ws.score_lc IS NULL
+                AND ws.score_cf IS NULL
+                AND ws.score_sr IS NULL
+                AND ws.score_ac IS NULL
+                AND ds.score_dg IS NULL
+            THEN NULL
+            ELSE (
+                COALESCE(ws.score_lc, 0) * (CASE WHEN ap.has_lc THEN pw.w_lc ELSE 0 END) +
+                COALESCE(ws.score_cf, 0) * (CASE WHEN ap.has_cf THEN pw.w_cf ELSE 0 END) +
+                COALESCE(ws.score_sr, 0) * (CASE WHEN ap.has_sr THEN pw.w_sr ELSE 0 END) +
+                COALESCE(ws.score_ac, 0) * (CASE WHEN ap.has_ac THEN pw.w_ac ELSE 0 END) +
+                COALESCE(ds.score_dg, 0) * (CASE WHEN ap.has_dg THEN pw.w_dg ELSE 0 END)
+            ) / NULLIF(ap.active_weight_total, 0)
+        END AS overall_score
     FROM students s
     JOIN weekly_scores ws ON ws.student_id = s.id
     LEFT JOIN digri_scores ds ON ds.student_id = s.id
     CROSS JOIN platform_weights pw
+    CROSS JOIN active_weights ap
 ),
 final_scores AS (
     SELECT

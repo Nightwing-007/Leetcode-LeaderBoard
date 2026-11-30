@@ -552,7 +552,7 @@ public class ExcelImportService {
             BigDecimal rating = getBigDecimalValue(row, colMap.get("CONTEST_RATING"), null);
             Long globalRank = getLongValue(row, colMap.get("GLOBAL_RANK"), null);
 
-            if (solved != null) perf.setProblemsSolved(solved);
+            perf.setProblemsSolved(solved);
             if (rating != null) {
                 perf.setContestRating(rating);
                 perf.setRating(rating);
@@ -575,8 +575,8 @@ public class ExcelImportService {
             Integer aptitude = getIntValue(row, colMap.get("APTITUDE_SCORE"), null);
             Long skillrackRank = getLongValue(row, colMap.get("SKILLRACK_RANK"), null);
 
-            if (solved != null) perf.setProblemsSolved(solved);
-            if (points != null) perf.setRating(BigDecimal.valueOf(points));
+            perf.setProblemsSolved(solved);
+            perf.setRating(points == null ? null : BigDecimal.valueOf(points));
             if (aptitude != null) perf.setAssessmentScore(BigDecimal.valueOf(aptitude));
             if (skillrackRank != null) perf.setGlobalRank(skillrackRank);
 

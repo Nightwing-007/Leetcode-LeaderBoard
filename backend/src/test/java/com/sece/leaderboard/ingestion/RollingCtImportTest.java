@@ -27,7 +27,9 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.IOException;
 import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.LocalDate;
@@ -81,26 +83,30 @@ class RollingCtImportTest {
         platform("Codeforces", 20);
         platform("AtCoder", 20);
         platform("Digri", 20);
-        seedBand(leetCode, "global_rank", "LTE", 125000, 100);
-        seedBand(leetCode, "global_rank", "LTE", 235000, 75);
-        seedBand(leetCode, "global_rank", "LTE", 440000, 55);
-        seedBand(leetCode, "global_rank", "LTE", 730000, 35);
-        seedBand(leetCode, "global_rank", "GT", 730000, 15);
-        seedBand(leetCode, "problems_solved", "GTE", 400, 100);
-        seedBand(leetCode, "problems_solved", "GTE", 235, 75);
-        seedBand(leetCode, "problems_solved", "GTE", 125, 55);
-        seedBand(leetCode, "problems_solved", "GTE", 60, 35);
-        seedBand(leetCode, "problems_solved", "GTE", 0, 15);
-        seedBand(skillRack, "global_rank", "LTE", 20000, 100);
-        seedBand(skillRack, "global_rank", "LTE", 50000, 75);
-        seedBand(skillRack, "global_rank", "LTE", 100000, 55);
-        seedBand(skillRack, "global_rank", "LTE", 160000, 35);
-        seedBand(skillRack, "global_rank", "GT", 160000, 15);
-        seedBand(skillRack, "points", "GTE", 3500, 100);
-        seedBand(skillRack, "points", "GTE", 2700, 75);
-        seedBand(skillRack, "points", "GTE", 1900, 55);
-        seedBand(skillRack, "points", "GTE", 950, 35);
-        seedBand(skillRack, "points", "GTE", 0, 15);
+        seedBand(leetCode, "global_rank", "GTE", 1, 100);
+        seedBand(leetCode, "global_rank", "GTE", 125000, 80);
+        seedBand(leetCode, "global_rank", "GTE", 235000, 60);
+        seedBand(leetCode, "global_rank", "GTE", 440000, 40);
+        seedBand(leetCode, "global_rank", "GTE", 730000, 20);
+        seedBand(leetCode, "global_rank", "GTE", 2000000, 5);
+        seedBand(leetCode, "problems_solved", "GTE", 0, 0);
+        seedBand(leetCode, "problems_solved", "GTE", 60, 20);
+        seedBand(leetCode, "problems_solved", "GTE", 125, 40);
+        seedBand(leetCode, "problems_solved", "GTE", 235, 60);
+        seedBand(leetCode, "problems_solved", "GTE", 400, 80);
+        seedBand(leetCode, "problems_solved", "GTE", 800, 100);
+        seedBand(skillRack, "global_rank", "GTE", 1, 100);
+        seedBand(skillRack, "global_rank", "GTE", 20000, 80);
+        seedBand(skillRack, "global_rank", "GTE", 50000, 60);
+        seedBand(skillRack, "global_rank", "GTE", 100000, 40);
+        seedBand(skillRack, "global_rank", "GTE", 160000, 20);
+        seedBand(skillRack, "global_rank", "GTE", 400000, 5);
+        seedBand(skillRack, "points", "GTE", 0, 0);
+        seedBand(skillRack, "points", "GTE", 950, 20);
+        seedBand(skillRack, "points", "GTE", 1900, 40);
+        seedBand(skillRack, "points", "GTE", 2700, 60);
+        seedBand(skillRack, "points", "GTE", 3500, 80);
+        seedBand(skillRack, "points", "GTE", 7500, 100);
     }
 
     @Test
@@ -121,12 +127,12 @@ class RollingCtImportTest {
         assertEquals(8, weeklyPerformanceRepository.count());
         assertEquals(0, archivedPerformanceRepository.count());
         assertEquals(1, studentRepository.count());
-        assertEquals(75, jdbcTemplate.queryForObject(
+        assertEquals(0, jdbcTemplate.queryForObject(
                 "SELECT normalized_score FROM weekly_platform_performance w "
                         + "JOIN coding_platforms cp ON cp.id = w.platform_id "
                         + "WHERE cp.platform_name = 'SkillRack' AND w.week_id = '2026-10-30'",
                 BigDecimal.class
-        ).intValue());
+        ).compareTo(new BigDecimal("73.33")));
     }
 
     @Test
@@ -245,10 +251,66 @@ class RollingCtImportTest {
     void skillRackFallsBackToPointsWhenRankIsMissing() throws Exception {
         assertTrue(importWorkbook(skillRackWorkbook(3000, 0), LocalDate.parse("2026-10-09")).isSuccess());
 
-        assertEquals(75, jdbcTemplate.queryForObject(
+        assertEquals(0, jdbcTemplate.queryForObject(
                 "SELECT normalized_score FROM weekly_platform_performance",
                 BigDecimal.class
-        ).intValue());
+        ).compareTo(new BigDecimal("67.50")));
+    }
+
+    @Test
+    void interpolatesPlatformRanksAndFallbackMetricsAtAnchorsAndTails() throws Exception {
+        LocalDate week = LocalDate.parse("2026-10-09");
+        byte[] leetCode = workbookWithRows("LeetCode",
+                new String[]{"Register No", "Name", "Global Rank", "ALL"},
+                new Object[][]{
+                        {"24CS001", "LC rank one", 1, 100},
+                        {"24CS002", "LC first anchor", 125000, 100},
+                        {"24CS003", "LC middle anchor", 730000, 100},
+                        {"24CS004", "LC tail", 2000001, 100},
+                        {"24CS005", "LC better rank", 3024, 100},
+                        {"24CS006", "LC worse rank", 28025, 100},
+                        {"24CS007", "LC zero solved", 0, 0},
+                        {"24CS008", "LC solved cap", 0, 800},
+                        {"24CS009", "LC rank midpoint", 62501, 100},
+                        {"24CS010", "LC solved midpoint", 0, 30}
+                });
+        byte[] skillRack = workbookWithRows("PGP Report",
+                new String[]{"Register No", "Name", "Programs Solved", "Points", "SkillRack Rank"},
+                new Object[][]{
+                        {"24CS101", "SR rank one", 200, null, 1},
+                        {"24CS102", "SR first anchor", 200, null, 20000},
+                        {"24CS103", "SR middle anchor", 200, null, 160000},
+                        {"24CS104", "SR tail", 200, 0, 400001},
+                        {"24CS105", "SR zero points", 200, 0, 0},
+                        {"24CS106", "SR points cap", 200, 7500, 0},
+                        {"24CS107", "SR rank midpoint", 200, null, 35000},
+                        {"24CS108", "SR points midpoint", 200, 475, 0}
+                });
+
+        assertTrue(importWorkbook(leetCode, week).isSuccess());
+        assertTrue(importWorkbook(skillRack, week).isSuccess());
+
+        assertWeeklyScore("24CS001", "LeetCode", week, "100.00");
+        assertWeeklyScore("24CS002", "LeetCode", week, "80.00");
+        assertWeeklyScore("24CS003", "LeetCode", week, "20.00");
+        assertWeeklyScore("24CS004", "LeetCode", week, "5.00");
+        BigDecimal betterRankScore = weeklyScore("24CS005", "LeetCode", week);
+        BigDecimal worseRankScore = weeklyScore("24CS006", "LeetCode", week);
+        assertTrue(betterRankScore.compareTo(worseRankScore) > 0);
+        assertNotEquals(0, betterRankScore.compareTo(worseRankScore));
+        assertWeeklyScore("24CS007", "LeetCode", week, "0.00");
+        assertWeeklyScore("24CS008", "LeetCode", week, "100.00");
+        assertWeeklyScore("24CS009", "LeetCode", week, "90.00");
+        assertWeeklyScore("24CS010", "LeetCode", week, "10.00");
+
+        assertWeeklyScore("24CS101", "SkillRack", week, "100.00");
+        assertWeeklyScore("24CS102", "SkillRack", week, "80.00");
+        assertWeeklyScore("24CS103", "SkillRack", week, "20.00");
+        assertWeeklyScore("24CS104", "SkillRack", week, "5.00");
+        assertWeeklyScore("24CS105", "SkillRack", week, "0.00");
+        assertWeeklyScore("24CS106", "SkillRack", week, "100.00");
+        assertWeeklyScore("24CS107", "SkillRack", week, "70.00");
+        assertWeeklyScore("24CS108", "SkillRack", week, "10.00");
     }
 
     @Test
@@ -261,9 +323,9 @@ class RollingCtImportTest {
         assertEquals(1, trackingWeekRepository.countByActiveTrue());
         assertEquals(1, weeklyPerformanceRepository.count());
         assertEquals(0, archivedPerformanceRepository.count());
-        assertEquals(100, jdbcTemplate.queryForObject(
+        assertEquals(0, jdbcTemplate.queryForObject(
                 "SELECT normalized_score FROM weekly_platform_performance", BigDecimal.class
-        ).intValue());
+        ).compareTo(new BigDecimal("84.00")));
         assertEquals(100000L, platformPerformanceRepository.findByStudentId(
                 studentRepository.findAll().get(0).getId()
         ).get(0).getGlobalRank());
@@ -322,9 +384,54 @@ class RollingCtImportTest {
                 String.class
         );
 
-        assertEquals(new BigDecimal("84.00"), score);
-        assertEquals("Elite", category);
+        assertEquals(0, score.compareTo(new BigDecimal("74.40")));
+        assertEquals("Specialist", category);
         assertEquals(5, assessmentRepository.count());
+    }
+
+    @Test
+    void uploadedPlatformsTreatMissingStudentScoresAsZeroAndPreserveUnscoredStudents() throws Exception {
+        LocalDate week = LocalDate.parse("2026-10-09");
+        assertTrue(importWorkbook(scoringLeetCodeWorkbook(), week).isSuccess());
+        assertTrue(importWorkbook(scoringSkillRackWorkbook(), week).isSuccess());
+        createScoringView();
+
+        assertScoreAndCategory("24CS001", "100.00", "Elite");
+        assertScoreAndCategory("24CS002", "75.00", "Specialist");
+        assertScoreAndCategory("24CS003", "25.00", "Solver");
+        assertNull(jdbcTemplate.queryForObject(
+                "SELECT overall_score FROM v_student_overall_scores WHERE register_number = '24CS004'",
+                BigDecimal.class
+        ));
+        assertNull(jdbcTemplate.queryForObject(
+                "SELECT category FROM v_student_overall_scores WHERE register_number = '24CS004'",
+                String.class
+        ));
+    }
+
+    @Test
+    void digriUploadAddsItsWeightToTheActiveWindowDenominator() throws Exception {
+        LocalDate week = LocalDate.parse("2026-10-09");
+        assertTrue(importWorkbook(scoringLeetCodeWorkbook(), week).isSuccess());
+        assertTrue(importWorkbook(scoringSkillRackWorkbook(), week).isSuccess());
+        assertTrue(importWorkbook(digriWorkbook(60), week).isSuccess());
+        createScoringView();
+
+        assertEquals(60, jdbcTemplate.queryForObject(
+                "SELECT 30 + 10 + CASE WHEN EXISTS ("
+                        + "SELECT 1 FROM assessments a JOIN tracking_weeks tw ON tw.week_id = a.week_id "
+                        + "JOIN coding_platforms cp ON cp.id = a.platform_id "
+                        + "WHERE tw.is_active = TRUE AND UPPER(cp.platform_name) = 'DIGRI'"
+                        + ") THEN 20 ELSE 0 END",
+                Integer.class
+        ));
+        assertScoreAndCategory("24CS001", "86.67", "Elite");
+        assertScoreAndCategory("24CS002", "50.00", "Challenger");
+        assertScoreAndCategory("24CS003", "16.67", "Starter");
+        assertNull(jdbcTemplate.queryForObject(
+                "SELECT overall_score FROM v_student_overall_scores WHERE register_number = '24CS004'",
+                BigDecimal.class
+        ));
     }
 
     @Test
@@ -549,6 +656,32 @@ class RollingCtImportTest {
     }
 
     private byte[] workbook(String sheetName, String[] headers, Object[] values) throws Exception {
+        return workbookWithRows(sheetName, headers, new Object[][]{values});
+    }
+
+    private byte[] scoringLeetCodeWorkbook() throws Exception {
+        return workbookWithRows("LeetCode",
+                new String[]{"Register No", "Name", "Global Rank", "ALL"},
+                new Object[][]{
+                        {"24CS001", "Both Scored", 1, 500},
+                        {"24CS002", "LeetCode Only", 1, 500},
+                        {"24CS003", "SkillRack Only", null, null},
+                        {"24CS004", "Unscored", null, null}
+                });
+    }
+
+    private byte[] scoringSkillRackWorkbook() throws Exception {
+        return workbookWithRows("PGP Report",
+                new String[]{"Register No", "Name", "Programs Solved", "Points", "SkillRack Rank"},
+                new Object[][]{
+                        {"24CS001", "Both Scored", 200, 7500, null},
+                        {"24CS002", "LeetCode Only", 200, null, null},
+                        {"24CS003", "SkillRack Only", 200, 7500, null},
+                        {"24CS004", "Unscored", 200, null, null}
+                });
+    }
+
+    private byte[] workbookWithRows(String sheetName, String[] headers, Object[][] rows) throws Exception {
         try (XSSFWorkbook workbook = new XSSFWorkbook();
              ByteArrayOutputStream output = new ByteArrayOutputStream()) {
             Sheet sheet = workbook.createSheet(sheetName);
@@ -556,17 +689,52 @@ class RollingCtImportTest {
             for (int i = 0; i < headers.length; i++) {
                 header.createCell(i).setCellValue(headers[i]);
             }
-            Row data = sheet.createRow(1);
-            for (int i = 0; i < values.length; i++) {
-                if (values[i] instanceof Number number) {
-                    data.createCell(i).setCellValue(number.doubleValue());
-                } else {
-                    data.createCell(i).setCellValue(values[i].toString());
+            for (int rowIndex = 0; rowIndex < rows.length; rowIndex++) {
+                Row data = sheet.createRow(rowIndex + 1);
+                for (int i = 0; i < rows[rowIndex].length; i++) {
+                    Object value = rows[rowIndex][i];
+                    if (value instanceof Number number) {
+                        data.createCell(i).setCellValue(number.doubleValue());
+                    } else if (value != null) {
+                        data.createCell(i).setCellValue(value.toString());
+                    }
                 }
             }
             workbook.write(output);
             return output.toByteArray();
         }
+    }
+
+    private void assertScoreAndCategory(String registerNumber, String expectedScore, String expectedCategory) {
+        BigDecimal actualScore = jdbcTemplate.queryForObject(
+                "SELECT overall_score FROM v_student_overall_scores WHERE register_number = ?",
+                BigDecimal.class,
+                registerNumber
+        );
+        assertNotNull(actualScore);
+        assertEquals(0, actualScore.compareTo(new BigDecimal(expectedScore)));
+        assertEquals(expectedCategory, jdbcTemplate.queryForObject(
+                "SELECT category FROM v_student_overall_scores WHERE register_number = ?",
+                String.class,
+                registerNumber
+        ));
+    }
+
+    private void assertWeeklyScore(String registerNumber, String platformName, LocalDate week, String expected) {
+        assertEquals(0, weeklyScore(registerNumber, platformName, week).compareTo(new BigDecimal(expected)));
+    }
+
+    private BigDecimal weeklyScore(String registerNumber, String platformName, LocalDate week) {
+        return jdbcTemplate.queryForObject(
+                "SELECT w.normalized_score FROM weekly_platform_performance w "
+                        + "JOIN students s ON s.id = w.student_id "
+                        + "JOIN coding_platforms cp ON cp.id = w.platform_id "
+                        + "WHERE s.register_number = ? AND cp.platform_name = ? AND w.week_id = ?",
+                BigDecimal.class,
+                registerNumber,
+                platformName,
+                week.toString()
+        );
     }
 
     private MockMultipartFile[] batchFiles(int leetCodeRank, int skillRackPoints, int codeforcesRating,
@@ -593,75 +761,13 @@ class RollingCtImportTest {
         );
     }
 
-    private void createScoringView() {
-        jdbcTemplate.execute("""
-                CREATE VIEW v_student_overall_scores AS
-                WITH latest_active_week AS (
-                    SELECT week_id FROM tracking_weeks
-                    WHERE is_active = TRUE ORDER BY week_date DESC LIMIT 1
-                ),
-                weekly_scores AS (
-                    SELECT s.id AS student_id,
-                        MAX(CASE WHEN UPPER(cp.platform_name) = 'LEETCODE' THEN wpp.normalized_score END) AS score_lc,
-                        MAX(CASE WHEN UPPER(cp.platform_name) = 'CODEFORCES' THEN wpp.normalized_score END) AS score_cf,
-                        MAX(CASE WHEN UPPER(cp.platform_name) = 'SKILLRACK' THEN wpp.normalized_score END) AS score_sr,
-                        MAX(CASE WHEN UPPER(cp.platform_name) = 'ATCODER' THEN wpp.normalized_score END) AS score_ac
-                    FROM students s
-                    LEFT JOIN latest_active_week lw ON TRUE
-                    LEFT JOIN weekly_platform_performance wpp
-                        ON wpp.student_id = s.id AND wpp.week_id = lw.week_id
-                    LEFT JOIN coding_platforms cp ON cp.id = wpp.platform_id
-                    GROUP BY s.id
-                ),
-                digri_scores AS (
-                    SELECT a.student_id, AVG(a.score) AS score_dg
-                    FROM assessments a
-                    JOIN coding_platforms cp ON cp.id = a.platform_id
-                    JOIN tracking_weeks tw ON tw.week_id = a.week_id AND tw.is_active = TRUE
-                    WHERE UPPER(cp.platform_name) = 'DIGRI' AND a.score BETWEEN 0 AND 100
-                    GROUP BY a.student_id
-                ),
-                weights AS (
-                    SELECT
-                        COALESCE(MAX(CASE WHEN UPPER(platform_name) = 'LEETCODE' THEN weight_percentage END), 30) AS w_lc,
-                        COALESCE(MAX(CASE WHEN UPPER(platform_name) = 'CODEFORCES' THEN weight_percentage END), 20) AS w_cf,
-                        COALESCE(MAX(CASE WHEN UPPER(platform_name) = 'SKILLRACK' THEN weight_percentage END), 10) AS w_sr,
-                        COALESCE(MAX(CASE WHEN UPPER(platform_name) = 'ATCODER' THEN weight_percentage END), 20) AS w_ac,
-                        COALESCE(MAX(CASE WHEN UPPER(platform_name) = 'DIGRI' THEN weight_percentage END), 20) AS w_dg
-                    FROM coding_platforms
-                ),
-                scores AS (
-                    SELECT s.id AS student_id, s.register_number, s.name, s.academic_year,
-                        s.department, s.section, s.gender,
-                        (
-                            COALESCE(ws.score_lc * w.w_lc, 0) +
-                            COALESCE(ws.score_cf * w.w_cf, 0) +
-                            COALESCE(ws.score_sr * w.w_sr, 0) +
-                            COALESCE(ws.score_ac * w.w_ac, 0) +
-                            COALESCE(ds.score_dg * w.w_dg, 0)
-                        ) / NULLIF(
-                            (CASE WHEN ws.score_lc IS NOT NULL THEN w.w_lc ELSE 0 END) +
-                            (CASE WHEN ws.score_cf IS NOT NULL THEN w.w_cf ELSE 0 END) +
-                            (CASE WHEN ws.score_sr IS NOT NULL THEN w.w_sr ELSE 0 END) +
-                            (CASE WHEN ws.score_ac IS NOT NULL THEN w.w_ac ELSE 0 END) +
-                            (CASE WHEN ds.score_dg IS NOT NULL THEN w.w_dg ELSE 0 END),
-                            0
-                        ) AS overall_score
-                    FROM students s
-                    JOIN weekly_scores ws ON ws.student_id = s.id
-                    LEFT JOIN digri_scores ds ON ds.student_id = s.id
-                    CROSS JOIN weights w
-                )
-                SELECT student_id, register_number, name, academic_year, department, section, gender,
-                    ROUND(overall_score, 2) AS overall_score,
-                    CASE
-                        WHEN overall_score >= 80 THEN 'Elite'
-                        WHEN overall_score >= 60 THEN 'Specialist'
-                        WHEN overall_score >= 40 THEN 'Challenger'
-                        WHEN overall_score >= 20 THEN 'Solver'
-                        ELSE 'Starter'
-                    END AS category
-                FROM scores
-                """);
+    private void createScoringView() throws IOException {
+        try (var migration = getClass().getResourceAsStream(
+                "/db/migration/V5__week_level_weight_renormalization.sql")) {
+            if (migration == null) {
+                throw new IllegalStateException("V5 scoring view migration is missing from the test classpath.");
+            }
+            jdbcTemplate.execute(new String(migration.readAllBytes(), StandardCharsets.UTF_8));
+        }
     }
 }
