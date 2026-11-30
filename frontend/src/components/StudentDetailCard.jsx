@@ -56,7 +56,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
     || Object.prototype.hasOwnProperty.call(current, 'overallScore');
   const overallScore = hasRankedScore
     ? (Object.prototype.hasOwnProperty.call(rankings, 'overallScore') ? rankings.overallScore : current.overallScore)
-    : (current.compositeScore ?? calculateCompositeScore(current));
+    : (current.compositeScore !== undefined ? current.compositeScore : calculateCompositeScore(current));
   const isUnscoredStudent = overallScore == null && current.category == null;
   const displayMetric = (value) => (
     value != null && !(isUnscoredStudent && Number(value) === 0) ? value : null
@@ -71,19 +71,18 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
   if (platformList.length === 0) {
     const lc = current.leetcode || {};
     const pgp = current.pgp || {};
+    const cf = current.codeforces || {};
+    const ac = current.atcoder || {};
+    const digri = current.digri || {};
 
     if (lc.leetcodeId || current.leetcodeId || (lc.solvedTotal ?? current.lcSolvedTotal ?? 0) > 0 || (lc.contestRating ?? current.lcContestRating ?? 0) > 0) {
       platformList.push({
         platformName: 'LeetCode',
-        platformUsername: lc.leetcodeId || current.leetcodeId || 'N/A',
+        platformUsername: lc.leetcodeId || current.leetcodeId || '—',
         problemsSolved: lc.solvedTotal ?? current.lcSolvedTotal ?? null,
         rating: lc.contestRating ?? current.lcContestRating ?? null,
         contestRating: lc.contestRating ?? current.lcContestRating ?? null,
-        globalRank: lc.globalRank ?? current.lcGlobalRank ?? null,
-        easy: lc.solvedEasy ?? current.lcSolvedEasy ?? null,
-        medium: lc.solvedMedium ?? current.lcSolvedMedium ?? null,
-        hard: lc.solvedHard ?? current.lcSolvedHard ?? null,
-        contestsAttended: lc.contestAttended ?? current.lcContestsAttended ?? null
+        globalRank: lc.globalRank ?? current.lcGlobalRank ?? null
       });
     }
 
@@ -95,13 +94,53 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
     ) {
       platformList.push({
         platformName: 'SkillRack',
-        platformUsername: pgp.skillrackUsername || current.rollNo,
+        platformUsername: pgp.skillrackUsername || current.skillrackUsername || current.rollNo,
         problemsSolved: pgp.programsSolved ?? current.pgpProgramsSolved ?? null,
-        assessmentScore: pgp.points ?? current.pgpPoints ?? null,
-        globalRank: pgp.skillrackRank ?? current.pgpSkillrackRank ?? null,
-        dc: pgp.dc ?? current.pgpDc ?? null,
-        dt: pgp.dt ?? current.pgpDt ?? null,
-        codeTests: pgp.codeTests ?? current.pgpCodeTests ?? null
+        rating: pgp.points ?? current.pgpPoints ?? null,
+        assessmentScore: pgp.aptitudeScore ?? current.pgpAptitudeScore ?? null,
+        globalRank: pgp.skillrackRank ?? current.pgpSkillrackRank ?? null
+      });
+    }
+
+    if (
+      cf.codeforcesUsername ||
+      current.codeforcesUsername ||
+      (cf.problemsSolved ?? current.codeforcesSolved ?? 0) > 0 ||
+      (cf.contestRating ?? current.codeforcesRating ?? 0) > 0 ||
+      (cf.globalRank ?? current.codeforcesRank ?? 0) > 0
+    ) {
+      platformList.push({
+        platformName: 'Codeforces',
+        platformUsername: cf.codeforcesUsername || current.codeforcesUsername || '—',
+        problemsSolved: cf.problemsSolved ?? current.codeforcesSolved ?? null,
+        rating: cf.contestRating ?? current.codeforcesRating ?? null,
+        contestRating: cf.contestRating ?? current.codeforcesRating ?? null,
+        globalRank: cf.globalRank ?? current.codeforcesRank ?? null
+      });
+    }
+
+    if (
+      ac.atcoderUsername ||
+      current.atcoderUsername ||
+      (ac.problemsSolved ?? current.atcoderSolved ?? 0) > 0 ||
+      (ac.contestRating ?? current.atcoderRating ?? 0) > 0 ||
+      (ac.globalRank ?? current.atcoderRank ?? 0) > 0
+    ) {
+      platformList.push({
+        platformName: 'AtCoder',
+        platformUsername: ac.atcoderUsername || current.atcoderUsername || '—',
+        problemsSolved: ac.problemsSolved ?? current.atcoderSolved ?? null,
+        rating: ac.contestRating ?? current.atcoderRating ?? null,
+        contestRating: ac.contestRating ?? current.atcoderRating ?? null,
+        globalRank: ac.globalRank ?? current.atcoderRank ?? null
+      });
+    }
+
+    if (digri.digriUsername || current.digriUsername || current.digriScore != null) {
+      platformList.push({
+        platformName: 'Digri',
+        platformUsername: digri.digriUsername || current.digriUsername || '—',
+        assessmentScore: digri.score ?? current.digriScore ?? null
       });
     }
   }
@@ -196,7 +235,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.75rem', flexWrap: 'wrap', gap: '0.5rem' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
               <Trophy size={18} color="var(--sece-gold-500)" />
-              <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 800, color: 'var(--sece-navy-900)' }}>
+              <h4 style={{ margin: 0, fontSize: '0.95rem', fontWeight: 800, color: 'var(--text-brand-strong)' }}>
                 Institutional Rankings &amp; Standing
               </h4>
             </div>
@@ -212,7 +251,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(100px, 1fr))', gap: '0.5rem', textAlign: 'center' }}>
             {/* College Rank */}
             <div style={{ background: 'var(--bg-card)', padding: '0.65rem 0.4rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-              <div style={{ fontSize: '1.15rem', fontWeight: 900, color: collegeRank && collegeRank <= 3 ? '#D99B00' : 'var(--sece-navy-800)' }}>
+              <div style={{ fontSize: '1.15rem', fontWeight: 900, color: collegeRank && collegeRank <= 3 ? '#D99B00' : 'var(--text-brand-strong)' }}>
                 {collegeRank ? `#${collegeRank}` : '—'}
               </div>
               <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 700, marginTop: '2px' }}>College Rank</div>
@@ -220,7 +259,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
 
             {/* Year Rank */}
             <div style={{ background: 'var(--bg-card)', padding: '0.65rem 0.4rem', borderRadius: '8px', border: '1px solid var(--border-color)' }}>
-              <div style={{ fontSize: '1.15rem', fontWeight: 900, color: 'var(--sece-navy-700)' }}>
+              <div style={{ fontSize: '1.15rem', fontWeight: 900, color: 'var(--text-brand)' }}>
                 {yearRank ? `#${yearRank}` : '—'}
               </div>
               <div style={{ fontSize: '0.65rem', color: 'var(--text-muted)', fontWeight: 700, marginTop: '2px' }}>Year Rank</div>
@@ -280,7 +319,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
         {/* 2. Dynamic Multi-Platform Performance Cards */}
         <div style={{ marginBottom: '1rem' }}>
           <div style={{ fontSize: '0.75rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '0.5rem', display: 'flex', alignItems: 'center', gap: '0.35rem' }}>
-            <ShieldCheck size={15} color="var(--sece-navy-600)" />
+            <ShieldCheck size={15} color="var(--text-brand)" />
             <span>Multi-Platform Performance Isolation</span>
           </div>
 
@@ -289,7 +328,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
               No external coding platform records connected yet.
             </div>
           ) : (
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(280px, 1fr))', gap: '0.75rem' }}>
+            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '0.75rem' }}>
               {platformList.map((platform, idx) => {
                 const pName = platform.platformName || 'Platform';
                 const pUser = platform.platformUsername || platform.username || 'N/A';
@@ -304,7 +343,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
                     <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '0.6rem', flexWrap: 'wrap', gap: '0.35rem' }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: '0.4rem' }}>
                         {getPlatformIcon(pName)}
-                        <h5 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 800, color: 'var(--sece-navy-900)' }}>
+                        <h5 style={{ margin: 0, fontSize: '0.9rem', fontWeight: 800, color: 'var(--text-brand-strong)' }}>
                           {pName}
                         </h5>
                         <span style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
@@ -319,7 +358,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
                           </span>
                         )}
                         {pRating != null && (pName.toLowerCase().includes('skillrack') || Number(pRating) > 0) && (
-                          <span style={{ background: 'var(--sece-navy-100)', color: 'var(--sece-navy-900)', padding: '2px 7px', borderRadius: '5px', fontSize: '0.75rem', fontWeight: 800 }}>
+                          <span style={{ background: 'var(--sece-navy-100)', color: 'var(--text-brand-strong)', padding: '2px 7px', borderRadius: '5px', fontSize: '0.75rem', fontWeight: 800 }}>
                             {pName.toLowerCase().includes('skillrack') ? 'SkillRack Points' : 'Rating'}: {Math.round(Number(pRating))}
                           </span>
                         )}
@@ -335,7 +374,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
 
                       {(pRating != null || 'contestRating' in platform || 'rating' in platform) && (
                         <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
-                          <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--sece-navy-700)' }}>
+                          <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--text-brand)' }}>
                             {pRating != null ? `🔥 ${Math.round(Number(pRating))}` : '—'}
                           </div>
                           <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>
@@ -350,7 +389,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
                             {pScore != null ? Number(pScore).toLocaleString() : '—'}
                           </div>
                           <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>
-                            {pName.toLowerCase().includes('skillrack') ? 'SkillRack Points' : 'Score'}
+                            {pName.toLowerCase().includes('skillrack') ? 'Aptitude Score' : 'Score'}
                           </div>
                         </div>
                       )}
@@ -358,7 +397,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
                       {(pRank != null || 'globalRank' in platform) && (
                         <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
                           <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--sece-gold-600)' }}>
-                            {pRank != null && Number(pRank) > 0 && Number(pRank) < 900000
+                            {pRank != null && Number(pRank) > 0
                               ? `#${Number(pRank).toLocaleString()}`
                               : '—'}
                           </div>
@@ -399,7 +438,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
         {weeklyScore > 0 && (
           <div style={{ background: 'var(--bg-primary)', padding: '0.85rem', borderRadius: '10px', border: '1px solid var(--border-color)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '0.5rem' }}>
-              <h5 style={{ fontWeight: 800, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.35rem', color: 'var(--sece-navy-700)', margin: 0 }}>
+              <h5 style={{ fontWeight: 800, fontSize: '0.85rem', display: 'flex', alignItems: 'center', gap: '0.35rem', color: 'var(--text-brand)', margin: 0 }}>
                 <Target size={15} color="#FFB800" /> Weekly Assessment Summary
               </h5>
               <span style={{ fontWeight: 900, fontSize: '0.8rem', color: '#D97706' }}>

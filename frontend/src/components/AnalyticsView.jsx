@@ -91,7 +91,7 @@ function CategoryTooltip({ active, payload, label }) {
           marginBottom: '0.5rem'
         }}
       >
-        <span style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--sece-navy-900, #002855)' }}>
+        <span style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--text-brand-strong, #002855)' }}>
           {label} Department
         </span>
         <span style={{ fontSize: '0.75rem', fontWeight: 700, color: 'var(--text-muted, #64748B)' }}>
@@ -518,7 +518,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college' }) {
                     margin: 0,
                     fontSize: '1.05rem',
                     fontWeight: 800,
-                    color: 'var(--sece-navy-900, #002855)'
+                    color: 'var(--text-brand-strong, #002855)'
                   }}
                 >
                   Department-Wise Category Analytics

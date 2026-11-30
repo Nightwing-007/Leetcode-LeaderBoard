@@ -100,8 +100,9 @@ export function LeaderboardTable({
 
   const isServerPaged = serverPage !== undefined && serverTotalPages !== undefined;
 
-  // 1. Cohort-level filtering (Department, Batch, Academic Year, Section, Gender)
+  // 1. Cohort-level filtering (only in offline/client-paged mode; server-paged tabs filter on the backend)
   const cohortStudents = useMemo(() => {
+    if (isServerPaged) return students;
     return students.filter(st => {
       const matchesDept = selectedDept === 'All' || st.department === selectedDept;
       const matchesBatch = selectedBatch === 'All' || st.batch === selectedBatch;
@@ -110,11 +111,11 @@ export function LeaderboardTable({
       const matchesGender = selectedGender === 'All' || (st.gender && st.gender.toLowerCase() === selectedGender.toLowerCase());
       return matchesDept && matchesBatch && matchesYear && matchesSection && matchesGender;
     });
-  }, [students, selectedDept, selectedBatch, selectedAcademicYear, selectedSection, selectedGender]);
+  }, [students, isServerPaged, selectedDept, selectedBatch, selectedAcademicYear, selectedSection, selectedGender]);
 
-  // 2. Sort the entire cohort and assign true cohort rank BEFORE search filtering
+  // 2. Sort the cohort (only in offline/client-paged mode; server-paged tabs preserve server order & ranks)
   const rankedCohortStudents = useMemo(() => {
-    if (isServerPaged && isSpecialtyTab(activeTab)) {
+    if (isServerPaged) {
       return cohortStudents.map((student) => ({
         ...student,
         _tabRank: student.rank,
@@ -194,15 +195,23 @@ export function LeaderboardTable({
       }
 
       // Topper Views and Composite Rank
-      const ca = a.overallScore != null ? Number(a.overallScore) : (a.compositeScore ?? calculateCompositeScore(a));
-      const cb = b.overallScore != null ? Number(b.overallScore) : (b.compositeScore ?? calculateCompositeScore(b));
+      const getScore = (st) => {
+        if (st.overallScore !== undefined) return st.overallScore != null ? Number(st.overallScore) : null;
+        if (st.compositeScore !== undefined) return st.compositeScore != null ? Number(st.compositeScore) : null;
+        return calculateCompositeScore(st);
+      };
+      const ca = getScore(a);
+      const cb = getScore(b);
       if (sortBy === 'score') {
+        if (ca == null && cb == null) return 0;
+        if (ca == null) return 1;
+        if (cb == null) return -1;
         return cb - ca;
       }
       if (a.rank !== undefined && b.rank !== undefined && a.rank !== null && b.rank !== null) {
         return a.rank - b.rank;
       }
-      return cb - ca;
+      return (cb ?? -1) - (ca ?? -1);
     });
 
     // Keep platform ranks tied to the selected sort across search and pagination.
@@ -213,8 +222,9 @@ export function LeaderboardTable({
     }));
   }, [cohortStudents, activeTab, sortBy, isServerPaged]);
 
-  // 3. Search query filters from the ranked cohort — preserving true cohort ranks!
+  // 3. Search query filters from the ranked cohort (offline mode only; server-paged tabs filter on backend)
   const sortedStudents = useMemo(() => {
+    if (isServerPaged) return rankedCohortStudents;
     const q = (searchQuery || '').toLowerCase().trim();
     if (!q) return rankedCohortStudents;
     return rankedCohortStudents.filter(st => {
@@ -226,7 +236,7 @@ export function LeaderboardTable({
         (st.leetcodeId && st.leetcodeId.toLowerCase().includes(q))
       );
     });
-  }, [rankedCohortStudents, searchQuery]);
+  }, [rankedCohortStudents, searchQuery, isServerPaged]);
 
   // Paginated window
   const paginatedStudents = useMemo(() => {
@@ -714,7 +724,7 @@ export function LeaderboardTable({
                             </div>
                           </td>
                           <td>
-                            {lcGlobalRank > 0 && lcGlobalRank < 900000
+                            {lcGlobalRank > 0
                               ? `#${Number(lcGlobalRank).toLocaleString()}`
                               : (lcRating != null ? `Rating ${Math.round(Number(lcRating))}` : '—')}
                           </td>
@@ -766,7 +776,7 @@ export function LeaderboardTable({
                             </span>
                           </td>
                           <td>
-                            <span style={{ fontWeight: 800, color: 'var(--sece-navy-700)' }}>
+                            <span style={{ fontWeight: 800, color: 'var(--text-brand)' }}>
                               {lcRating != null ? Math.round(Number(lcRating)) : '—'}
                             </span>
                           </td>

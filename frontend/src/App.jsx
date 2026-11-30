@@ -73,6 +73,7 @@ function Dashboard({
   const [isEditorOpen, setIsEditorOpen] = useState(false);
   const [studentToEdit, setStudentToEdit] = useState(null);
   const [selectedStudent, setSelectedStudent] = useState(null);
+  const [actionError, setActionError] = useState('');
 
   // Debounce search query so server isn't hit on every single keystroke
   const [debouncedSearchQuery, setDebouncedSearchQuery] = useState('');
@@ -171,7 +172,6 @@ function Dashboard({
     } catch (error) {
       if (requestId === analyticsRequestId.current) {
         console.error('Failed to fetch analytics leaderboard data:', error);
-        setAllCollegeStudents([]);
       }
     }
   }, [
@@ -180,7 +180,6 @@ function Dashboard({
     selectedAcademicYear,
     selectedSection,
     selectedGender,
-    debouncedSearchQuery,
     analyticsRefreshKey
   ]);
 
@@ -249,14 +248,22 @@ function Dashboard({
   // Top 3 Podium Toppers are calculated from the cohort dataset, NEVER from the search query or table page!
   const top3Rankers = useMemo(() => {
     const listToRank = cohortStudents.length > 0 ? cohortStudents : fullStudentsList;
+    const getComposite = (st) => {
+      if (st.overallScore !== undefined) return st.overallScore != null ? Number(st.overallScore) : null;
+      if (st.compositeScore !== undefined) return st.compositeScore != null ? Number(st.compositeScore) : null;
+      return calculateCompositeScore(st);
+    };
     return [...listToRank]
       .sort((a, b) => {
         if (['college', 'year', 'department', 'dept_year', 'overall'].includes(activeTab)) {
           if (a.rank !== undefined && b.rank !== undefined && a.rank !== null && b.rank !== null) {
             return a.rank - b.rank;
           }
-          const ca = a.overallScore != null ? Number(a.overallScore) : (a.compositeScore ?? calculateCompositeScore(a));
-          const cb = b.overallScore != null ? Number(b.overallScore) : (b.compositeScore ?? calculateCompositeScore(b));
+          const ca = getComposite(a);
+          const cb = getComposite(b);
+          if (ca == null && cb == null) return 0;
+          if (ca == null) return 1;
+          if (cb == null) return -1;
           return cb - ca;
         }
         if (activeTab === 'weekly') {
@@ -281,7 +288,7 @@ function Dashboard({
           const rb = b.leetcode?.contestRating ?? b.lcContestRating ?? 0;
           if (rb !== ra) return rb - ra;
           const sa = a.leetcode?.solvedTotal ?? a.lcSolvedTotal ?? 0;
-          const sb = b.leetcode?.solvedTotal ?? b.lcSolvedTotal ?? 0;
+          const sb = b.leetcode?.solvedTotal ?? a.lcSolvedTotal ?? 0;
           return sb - sa;
         }
         if (activeTab === 'pgp') {
@@ -289,8 +296,8 @@ function Dashboard({
           const pb = b.pgp?.points ?? b.pgpPoints ?? 0;
           return pb - pa;
         }
-        const ca = a.compositeScore ?? calculateCompositeScore(a);
-        const cb = b.compositeScore ?? calculateCompositeScore(b);
+        const ca = getComposite(a) ?? -1;
+        const cb = getComposite(b) ?? -1;
         return cb - ca;
       })
       .slice(0, 3);
@@ -312,6 +319,7 @@ function Dashboard({
   };
 
   const handleSaveStudent = async (savedStudent) => {
+    setActionError('');
     try {
       if (backendAvailable) {
         await saveStudentToBackend(savedStudent);
@@ -324,12 +332,15 @@ function Dashboard({
         setAllCollegeStudents(updated);
       }
     } catch (err) {
-      console.error('Failed to save student:', err);
+      const msg = err?.message || 'Failed to save student record.';
+      setActionError(msg);
+      throw err;
     }
   };
 
   const handleDeleteStudent = async (studentRollOrId) => {
     if (window.confirm('Are you sure you want to remove this student record?')) {
+      setActionError('');
       try {
         if (backendAvailable) {
           await deleteStudentFromBackend(studentRollOrId);
@@ -342,7 +353,7 @@ function Dashboard({
           setAllCollegeStudents(updated);
         }
       } catch (err) {
-        console.error('Failed to delete student:', err);
+        setActionError(err?.message || 'Failed to delete student record.');
       }
     }
   };
@@ -364,6 +375,33 @@ function Dashboard({
 
       {/* Main Content Area */}
       <main className="main-wrapper">
+        {actionError && (
+          <div
+            role="alert"
+            style={{
+              background: 'rgba(239, 68, 68, 0.12)',
+              border: '1px solid rgba(239, 68, 68, 0.35)',
+              color: '#EF4444',
+              padding: '0.75rem 1rem',
+              borderRadius: '10px',
+              marginBottom: '1rem',
+              display: 'flex',
+              justifyContent: 'space-between',
+              alignItems: 'center',
+              fontSize: '0.85rem',
+              fontWeight: 700
+            }}
+          >
+            <span>{actionError}</span>
+            <button
+              type="button"
+              onClick={() => setActionError('')}
+              style={{ background: 'none', border: 'none', color: '#EF4444', cursor: 'pointer', fontWeight: 800 }}
+            >
+              ✕
+            </button>
+          </div>
+        )}
         {/* KPI Institutional Metrics & Department-Wise Category Breakdown */}
         <AnalyticsView
           data={cohortStudents}

@@ -48,11 +48,13 @@ public class StudentSaveRequest {
     private String atcoderId;
     private BigDecimal atcoderRating;
     private Integer atcoderSolved;
+    private Long atcoderRank;
 
     // Codeforces
     private String codeforcesId;
     private BigDecimal codeforcesRating;
     private Integer codeforcesSolved;
+    private Long codeforcesRank;
 
     // Legacy request names remain accepted as aliases for existing clients.
     @JsonAlias("degreId")
@@ -154,6 +156,9 @@ public class StudentSaveRequest {
     public Integer getAtcoderSolved() { return atcoderSolved; }
     public void setAtcoderSolved(Integer atcoderSolved) { this.atcoderSolved = atcoderSolved; }
 
+    public Long getAtcoderRank() { return atcoderRank; }
+    public void setAtcoderRank(Long atcoderRank) { this.atcoderRank = atcoderRank; }
+
     public String getCodeforcesId() { return codeforcesId; }
     public void setCodeforcesId(String codeforcesId) { this.codeforcesId = codeforcesId; }
 
@@ -162,6 +167,9 @@ public class StudentSaveRequest {
 
     public Integer getCodeforcesSolved() { return codeforcesSolved; }
     public void setCodeforcesSolved(Integer codeforcesSolved) { this.codeforcesSolved = codeforcesSolved; }
+
+    public Long getCodeforcesRank() { return codeforcesRank; }
+    public void setCodeforcesRank(Long codeforcesRank) { this.codeforcesRank = codeforcesRank; }
 
     public String getDigriId() { return digriId; }
     public void setDigriId(String digriId) { this.digriId = digriId; }

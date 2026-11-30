@@ -19,8 +19,11 @@ public class JwtUtil {
     private final long expirationMs;
 
     public JwtUtil(
-            @Value("${admin.jwt.secret:SECE_LEADERBOARD_SUPER_SECURE_JWT_SECRET_KEY_2026_COLLEGE_DASHBOARD}") String secret,
+            @Value("${admin.jwt.secret}") String secret,
             @Value("${admin.jwt.expiration-ms:86400000}") long expirationMs) {
+        if (secret == null || secret.isBlank()) {
+            throw new IllegalStateException("admin.jwt.secret (JWT_SECRET) must be configured.");
+        }
         byte[] keyBytes = secret.getBytes(StandardCharsets.UTF_8);
         if (keyBytes.length < 32) {
             try {

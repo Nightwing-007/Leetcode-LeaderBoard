@@ -77,8 +77,37 @@ public class LeaderboardService {
         );
     }
 
+    private static Sort topperSort(String sortBy, boolean departmentYearOrder) {
+        if ("score".equalsIgnoreCase(sortBy) || "overall_score".equalsIgnoreCase(sortBy)) {
+            return Sort.by(
+                    Sort.Order.desc("overallScore").nullsLast(),
+                    Sort.Order.asc("rank"),
+                    Sort.Order.asc("lcGlobalRank").nullsLast(),
+                    Sort.Order.desc("srPoints").nullsLast(),
+                    Sort.Order.asc("registerNumber")
+            );
+        }
+        return departmentYearOrder ? departmentYearRankSort() : deterministicRankSort();
+    }
+
     private Pageable withDeterministicRankOrder(Pageable pageable) {
         return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), deterministicRankSort());
+    }
+
+    private Pageable withTopperSort(Pageable pageable, String sortBy, boolean departmentYearOrder) {
+        return PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), topperSort(sortBy, departmentYearOrder));
+    }
+
+    private boolean hasConflictingYearAndBatch(Integer academicYear, String batch) {
+        if (academicYear == null || batch == null || batch.isBlank() || "All".equalsIgnoreCase(batch)) {
+            return false;
+        }
+        Integer batchYear = inferAcademicYearFromBatch(batch);
+        return batchYear != null && !academicYear.equals(batchYear);
+    }
+
+    private Integer resolveEffectiveAcademicYear(Integer academicYear, String batch) {
+        return academicYear != null ? academicYear : inferAcademicYearFromBatch(batch);
     }
 
     public Page<LeaderboardRowDto> getCollegeToppers(Pageable pageable) {
@@ -87,9 +116,20 @@ public class LeaderboardService {
     }
 
     public Page<LeaderboardRowDto> getCollegeToppers(String dept, Integer academicYear, String query, Pageable pageable) {
+        return getCollegeToppers(dept, academicYear, "All", "All", "All", query, "rank", pageable);
+    }
+
+    public Page<LeaderboardRowDto> getCollegeToppers(
+            String dept, Integer academicYear, String batch, String section, String gender,
+            String query, String sortBy, Pageable pageable
+    ) {
+        Pageable sorted = withTopperSort(pageable, sortBy, false);
+        if (hasConflictingYearAndBatch(academicYear, batch)) {
+            return Page.empty(sorted);
+        }
         return rankCollegeTopperRepository.findAll(
-                RankSpecifications.filter(dept, academicYear, null, query),
-                withDeterministicRankOrder(pageable)
+                RankSpecifications.filter(dept, resolveEffectiveAcademicYear(academicYear, batch), section, query, gender),
+                sorted
         ).map(this::mapRankRecordToRowDto);
     }
 
@@ -99,9 +139,20 @@ public class LeaderboardService {
     }
 
     public Page<LeaderboardRowDto> getYearToppers(Integer academicYear, String dept, String query, Pageable pageable) {
+        return getYearToppers(academicYear, dept, "All", "All", "All", query, "rank", pageable);
+    }
+
+    public Page<LeaderboardRowDto> getYearToppers(
+            Integer academicYear, String dept, String batch, String section, String gender,
+            String query, String sortBy, Pageable pageable
+    ) {
+        Pageable sorted = withTopperSort(pageable, sortBy, false);
+        if (hasConflictingYearAndBatch(academicYear, batch)) {
+            return Page.empty(sorted);
+        }
         return rankYearTopperRepository.findAll(
-                RankSpecifications.filter(dept, academicYear, null, query),
-                withDeterministicRankOrder(pageable)
+                RankSpecifications.filter(dept, resolveEffectiveAcademicYear(academicYear, batch), section, query, gender),
+                sorted
         ).map(this::mapRankRecordToRowDto);
     }
 
@@ -112,9 +163,20 @@ public class LeaderboardService {
     }
 
     public Page<LeaderboardRowDto> getDepartmentToppers(String department, Integer academicYear, String query, Pageable pageable) {
+        return getDepartmentToppers(department, academicYear, "All", "All", "All", query, "rank", pageable);
+    }
+
+    public Page<LeaderboardRowDto> getDepartmentToppers(
+            String department, Integer academicYear, String batch, String section, String gender,
+            String query, String sortBy, Pageable pageable
+    ) {
+        Pageable sorted = withTopperSort(pageable, sortBy, false);
+        if (hasConflictingYearAndBatch(academicYear, batch)) {
+            return Page.empty(sorted);
+        }
         return rankDepartmentTopperRepository.findAll(
-                RankSpecifications.filter(department, academicYear, null, query),
-                withDeterministicRankOrder(pageable)
+                RankSpecifications.filter(department, resolveEffectiveAcademicYear(academicYear, batch), section, query, gender),
+                sorted
         ).map(this::mapRankRecordToRowDto);
     }
 
@@ -123,9 +185,20 @@ public class LeaderboardService {
     }
 
     public Page<LeaderboardRowDto> getDepartmentYearToppers(String department, Integer academicYear, String query, Pageable pageable) {
+        return getDepartmentYearToppers(department, academicYear, "All", "All", "All", query, "rank", pageable);
+    }
+
+    public Page<LeaderboardRowDto> getDepartmentYearToppers(
+            String department, Integer academicYear, String batch, String section, String gender,
+            String query, String sortBy, Pageable pageable
+    ) {
+        Pageable sorted = withTopperSort(pageable, sortBy, true);
+        if (hasConflictingYearAndBatch(academicYear, batch)) {
+            return Page.empty(sorted);
+        }
         return rankDepartmentYearTopperRepository.findAll(
-                RankSpecifications.filter(department, academicYear, null, query),
-                PageRequest.of(pageable.getPageNumber(), pageable.getPageSize(), departmentYearRankSort())
+                RankSpecifications.filter(department, resolveEffectiveAcademicYear(academicYear, batch), section, query, gender),
+                sorted
         ).map(this::mapRankRecordToRowDto);
     }
 
@@ -414,7 +487,7 @@ public class LeaderboardService {
 
         // Strictly pre-calculated overall score from PostgreSQL view
         dto.setOverallScore(record.getOverallScore());
-        dto.setCompositeScore(record.getOverallScore() != null ? record.getOverallScore().longValue() : 0L);
+        dto.setCompositeScore(record.getOverallScore() != null ? record.getOverallScore().longValue() : null);
         dto.setCategory(record.getCategory());
         dto.setSrGlobalRank(record.getSrGlobalRank());
 
@@ -438,7 +511,7 @@ public class LeaderboardService {
         dto.setSection(score.getSection());
         dto.setGender(score.getGender());
         dto.setOverallScore(score.getOverallScore());
-        dto.setCompositeScore(score.getOverallScore() != null ? score.getOverallScore().longValue() : 0L);
+        dto.setCompositeScore(score.getOverallScore() != null ? score.getOverallScore().longValue() : null);
         dto.setCategory(score.getCategory());
         dto.setSrGlobalRank(score.getSrGlobalRank());
 
@@ -463,7 +536,7 @@ public class LeaderboardService {
 
         if (score != null) {
             dto.setOverallScore(score.getOverallScore());
-            dto.setCompositeScore(score.getOverallScore() != null ? score.getOverallScore().longValue() : 0L);
+            dto.setCompositeScore(score.getOverallScore() != null ? score.getOverallScore().longValue() : null);
             dto.setCategory(score.getCategory());
         }
 
@@ -486,6 +559,7 @@ public class LeaderboardService {
 
         List<PlatformPerformance> perfList = metricContext.performanceByStudent()
                 .getOrDefault(studentId, List.of());
+        Integer digriPerfRank = null;
         for (PlatformPerformance perf : perfList) {
             if (perf.getCodingPlatform() == null) continue;
             String platform = perf.getCodingPlatform().getPlatformName();
@@ -504,14 +578,31 @@ public class LeaderboardService {
                 if (perf.getRating() != null) dto.setPgpPoints(perf.getRating().intValue());
                 if (perf.getAssessmentScore() != null) dto.setPgpAptitudeScore(perf.getAssessmentScore().intValue());
                 dto.setPgpSkillrackRank(perf.getGlobalRank());
-            } else if ("Weekly".equalsIgnoreCase(platform) || "Weekly Assessment".equalsIgnoreCase(platform)) {
+            } else if ("Digri".equalsIgnoreCase(platform)) {
+                if (perf.getAssessmentRank() != null) {
+                    digriPerfRank = perf.getAssessmentRank().intValue();
+                }
+            } else if (!metricContext.hasActiveDigri()
+                    && ("Weekly".equalsIgnoreCase(platform) || "Weekly Assessment".equalsIgnoreCase(platform))) {
                 if (perf.getRating() != null) dto.setWeeklyCodeScore(perf.getRating().intValue());
                 if (perf.getAssessmentScore() != null) dto.setWeeklyScore(perf.getAssessmentScore().intValue());
                 if (perf.getAssessmentRank() != null) dto.setWeeklyRank(perf.getAssessmentRank().intValue());
             }
         }
 
-        // Decoupled Weekly Assessment lookup from assessments table
+        if (metricContext.hasActiveDigri()) {
+            DigriWeeklySummary summary = metricContext.activeDigriByStudent().get(studentId);
+            if (summary != null) {
+                dto.setWeeklyScore(summary.averageScore());
+                dto.setWeeklyCodeScore(summary.latestCodeScore());
+                dto.setWeeklyMcqScore(summary.latestMcqScore());
+                dto.setWeeklyRank(summary.latestRank() != null ? summary.latestRank() : digriPerfRank);
+                dto.setWeeklyTestName(summary.latestTestName());
+            }
+            return;
+        }
+
+        // Legacy fallback when no active-week Digri assessments exist yet
         Assessment assessment = metricContext.latestAssessmentByStudent().get(studentId);
         if (assessment != null) {
             if (assessment.getScore() != null) dto.setWeeklyScore(assessment.getScore().intValue());
@@ -524,7 +615,7 @@ public class LeaderboardService {
 
     private PlatformMetricContext loadPlatformMetricContext(Collection<Long> studentIds) {
         if (studentIds.isEmpty()) {
-            return new PlatformMetricContext(Map.of(), Map.of(), Map.of());
+            return new PlatformMetricContext(Map.of(), Map.of(), false, Map.of(), Map.of());
         }
 
         Map<Long, List<PlatformPerformance>> performances = platformPerformanceRepository
@@ -538,17 +629,56 @@ public class LeaderboardService {
                         account -> account.getStudent().getId(),
                         Collectors.toMap(account -> account.getPlatform().getId(), account -> account)
                 ));
+
+        boolean hasActiveDigri = assessmentRepository
+                .existsByTrackingWeekActiveTrueAndPlatformPlatformNameIgnoreCase("Digri");
+        if (hasActiveDigri) {
+            Map<Long, List<Assessment>> grouped = assessmentRepository
+                    .findByStudentIdInAndTrackingWeekActiveTrueAndPlatformPlatformNameIgnoreCaseOrderByTrackingWeekWeekDateDescIdDesc(
+                            studentIds, "Digri"
+                    )
+                    .stream()
+                    .filter(a -> a.getScore() != null)
+                    .collect(Collectors.groupingBy(a -> a.getStudent().getId()));
+            Map<Long, DigriWeeklySummary> activeDigriByStudent = new HashMap<>();
+            grouped.forEach((id, list) -> {
+                BigDecimal sum = list.stream()
+                        .map(Assessment::getScore)
+                        .reduce(BigDecimal.ZERO, BigDecimal::add);
+                int avg = sum.divide(BigDecimal.valueOf(list.size()), 0, java.math.RoundingMode.HALF_UP).intValue();
+                Assessment latest = list.get(0);
+                activeDigriByStudent.put(id, new DigriWeeklySummary(
+                        avg,
+                        latest.getRating() != null ? latest.getRating().intValue() : null,
+                        latest.getMcqScore() != null ? latest.getMcqScore().intValue() : null,
+                        latest.getRank() != null ? latest.getRank().intValue() : null,
+                        latest.getAssessmentName()
+                ));
+            });
+            return new PlatformMetricContext(performances, accounts, true, activeDigriByStudent, Map.of());
+        }
+
         Map<Long, Assessment> latestAssessments = new HashMap<>();
         for (Assessment assessment : assessmentRepository
                 .findByStudentIdInOrderByAssessmentDateDescIdDesc(studentIds)) {
             latestAssessments.putIfAbsent(assessment.getStudent().getId(), assessment);
         }
-        return new PlatformMetricContext(performances, accounts, latestAssessments);
+        return new PlatformMetricContext(performances, accounts, false, Map.of(), latestAssessments);
     }
+
+    private record DigriWeeklySummary(
+            Integer averageScore,
+            Integer latestCodeScore,
+            Integer latestMcqScore,
+            Integer latestRank,
+            String latestTestName
+    ) {}
 
     private record PlatformMetricContext(
             Map<Long, List<PlatformPerformance>> performanceByStudent,
             Map<Long, Map<Integer, PlatformAccount>> accountsByStudent,
+            boolean hasActiveDigri,
+            Map<Long, DigriWeeklySummary> activeDigriByStudent,
             Map<Long, Assessment> latestAssessmentByStudent
     ) {}
 

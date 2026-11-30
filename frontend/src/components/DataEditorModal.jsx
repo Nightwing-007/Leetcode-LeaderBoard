@@ -1,212 +1,219 @@
 import React, { useState, useEffect } from 'react';
 import { X, Save, Plus, Edit3, Award, Code, Zap, Globe, Cpu } from 'lucide-react';
 import { COLLEGE_DEPARTMENTS, COLLEGE_BATCHES, ACADEMIC_YEARS, COLLEGE_SECTIONS } from '../data/sampleData';
+import { fetchStudentDetail } from '../api/leaderboardApi';
+
+const EMPTY_FORM = {
+  rollNo: '',
+  name: '',
+  department: 'CSE',
+  gender: 'Male',
+  batch: '2024-2028',
+  academicYear: 3,
+  section: 'A',
+  leetcodeId: '',
+  contestRating: '',
+  globalRank: '',
+  solvedTotal: '',
+  points: '',
+  programsSolved: '',
+  aptitudeScore: '',
+  skillrackRank: '',
+  atcoderId: '',
+  atcoderRating: '',
+  atcoderSolved: '',
+  atcoderRank: '',
+  codeforcesId: '',
+  codeforcesRating: '',
+  codeforcesSolved: '',
+  codeforcesRank: '',
+  digriId: '',
+  digriScore: '',
+  digriSolved: ''
+};
+
+function findPlatformMetric(student, platformName) {
+  if (!student) return null;
+  const key = platformName.toLowerCase();
+  if (student.platformMetrics && student.platformMetrics[key]) {
+    return student.platformMetrics[key];
+  }
+  if (Array.isArray(student.platformPerformance)) {
+    return student.platformPerformance.find(
+      (item) => String(item?.platformName || '').trim().toLowerCase() === key
+    ) || null;
+  }
+  return null;
+}
+
+function toInputValue(value) {
+  return value != null && value !== '' ? String(value) : '';
+}
+
+function toOptionalNumber(value) {
+  if (value === '' || value === null || value === undefined) return null;
+  const num = Number(value);
+  return Number.isFinite(num) ? num : null;
+}
+
+function mapStudentToForm(student) {
+  const lc = findPlatformMetric(student, 'leetcode');
+  const sr = findPlatformMetric(student, 'skillrack');
+  const ac = findPlatformMetric(student, 'atcoder');
+  const cf = findPlatformMetric(student, 'codeforces');
+  const dg = findPlatformMetric(student, 'digri');
+
+  return {
+    rollNo: student.rollNo || student.registerNumber || '',
+    name: student.name || '',
+    department: student.department || 'CSE',
+    gender: student.gender || 'Male',
+    batch: student.batch || '2024-2028',
+    academicYear: Number(student.academicYear || 3),
+    section: student.section || 'A',
+    leetcodeId: lc?.platformUsername || student.leetcode?.leetcodeId || student.leetcodeId || '',
+    contestRating: toInputValue(lc?.contestRating ?? lc?.rating ?? student.leetcode?.contestRating ?? student.lcContestRating),
+    globalRank: toInputValue(lc?.globalRank ?? student.leetcode?.globalRank ?? student.lcGlobalRank),
+    solvedTotal: toInputValue(lc?.problemsSolved ?? student.leetcode?.solvedTotal ?? student.lcSolvedTotal),
+    points: toInputValue(sr?.rating ?? student.pgp?.points ?? student.pgpPoints),
+    programsSolved: toInputValue(sr?.problemsSolved ?? student.pgp?.programsSolved ?? student.pgpProgramsSolved),
+    aptitudeScore: toInputValue(sr?.assessmentScore ?? student.pgp?.aptitudeScore ?? student.pgpAptitudeScore),
+    skillrackRank: toInputValue(sr?.globalRank ?? student.srGlobalRank ?? student.pgp?.skillrackRank ?? student.pgpSkillrackRank),
+    atcoderId: ac?.platformUsername || student.atcoderId || student.atcoderUsername || '',
+    atcoderRating: toInputValue(ac?.contestRating ?? ac?.rating ?? student.atcoderRating),
+    atcoderSolved: toInputValue(ac?.problemsSolved ?? student.atcoderSolved),
+    atcoderRank: toInputValue(ac?.globalRank ?? student.atcoderRank),
+    codeforcesId: cf?.platformUsername || student.codeforcesId || student.codeforcesUsername || '',
+    codeforcesRating: toInputValue(cf?.contestRating ?? cf?.rating ?? student.codeforcesRating),
+    codeforcesSolved: toInputValue(cf?.problemsSolved ?? student.codeforcesSolved),
+    codeforcesRank: toInputValue(cf?.globalRank ?? student.codeforcesRank),
+    digriId: dg?.platformUsername || student.digriId || student.degreId || student.digriUsername || '',
+    digriScore: toInputValue(dg?.assessmentScore ?? student.digriScore ?? student.degreScore ?? student.degreAiAssessmentScore),
+    digriSolved: toInputValue(dg?.problemsSolved ?? student.digriSolved ?? student.degreSolved)
+  };
+}
 
 export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
   const [activePlatformTab, setActivePlatformTab] = useState('leetcode');
-
-  const [formData, setFormData] = useState({
-    rollNo: '',
-    name: '',
-    department: 'CSE',
-    gender: 'Male',
-    batch: '2023-2027',
-    academicYear: 3,
-    section: 'A',
-    // LeetCode
-    leetcodeId: '',
-    contestRating: 1650,
-    contestAttended: 15,
-    globalRank: 20000,
-    topPercentage: '3.5%',
-    solvedTotal: 500,
-    solvedEasy: 150,
-    solvedMedium: 270,
-    solvedHard: 80,
-    // SkillRack / PGP
-    skillrackUsername: '',
-    points: 1850,
-    programsSolved: 720,
-    codeTests: 45,
-    codeTracks: 32,
-    codeTutor: 88,
-    dc: 180,
-    dt: 175,
-    aptitudeScore: 85,
-    skillrackRank: 1250,
-    // AtCoder
-    atcoderId: '',
-    atcoderRating: 1200,
-    atcoderSolved: 140,
-    // Codeforces
-    codeforcesId: '',
-    codeforcesRating: 1350,
-    codeforcesSolved: 190,
-    // Digri
-    digriId: '',
-    digriScore: 88.5,
-    digriSolved: 120
-  });
+  const [formData, setFormData] = useState(EMPTY_FORM);
+  const [saving, setSaving] = useState(false);
+  const [saveError, setSaveError] = useState('');
 
   useEffect(() => {
-    if (studentToEdit) {
-      setFormData({
-        rollNo: studentToEdit.rollNo || studentToEdit.registerNumber || '',
-        name: studentToEdit.name || '',
-        department: studentToEdit.department || 'CSE',
-        gender: studentToEdit.gender || 'Male',
-        batch: studentToEdit.batch || '2023-2027',
-        academicYear: Number(studentToEdit.academicYear || 3),
-        section: studentToEdit.section || 'A',
-        // LeetCode
-        leetcodeId: studentToEdit.leetcode?.leetcodeId || studentToEdit.leetcodeId || '',
-        contestRating: studentToEdit.leetcode?.contestRating ?? studentToEdit.lcContestRating ?? 1500,
-        contestAttended: studentToEdit.leetcode?.contestAttended ?? studentToEdit.lcContestsAttended ?? 0,
-        globalRank: studentToEdit.leetcode?.globalRank ?? studentToEdit.lcGlobalRank ?? 50000,
-        topPercentage: studentToEdit.leetcode?.topPercentage || studentToEdit.lcTopPercentage || 'N/A',
-        solvedTotal: studentToEdit.leetcode?.solvedTotal ?? studentToEdit.lcSolvedTotal ?? 0,
-        solvedEasy: studentToEdit.leetcode?.solvedEasy ?? studentToEdit.lcSolvedEasy ?? 0,
-        solvedMedium: studentToEdit.leetcode?.solvedMedium ?? studentToEdit.lcSolvedMedium ?? 0,
-        solvedHard: studentToEdit.leetcode?.solvedHard ?? studentToEdit.lcSolvedHard ?? 0,
-        // SkillRack
-        skillrackUsername: studentToEdit.pgp?.skillrackUsername || studentToEdit.skillrackUsername || '',
-        points: studentToEdit.pgp?.points ?? studentToEdit.pgpPoints ?? 0,
-        programsSolved: studentToEdit.pgp?.programsSolved ?? studentToEdit.pgpProgramsSolved ?? 0,
-        codeTests: studentToEdit.pgp?.codeTests ?? studentToEdit.pgpCodeTests ?? 0,
-        codeTracks: studentToEdit.pgp?.codeTracks ?? studentToEdit.pgpCodeTracks ?? 0,
-        codeTutor: studentToEdit.pgp?.codeTutor ?? studentToEdit.pgpCodeTutor ?? 0,
-        dc: studentToEdit.pgp?.dc ?? studentToEdit.pgpDc ?? 0,
-        dt: studentToEdit.pgp?.dt ?? studentToEdit.pgpDt ?? 0,
-        aptitudeScore: studentToEdit.pgp?.aptitudeScore ?? studentToEdit.pgpAptitudeScore ?? 0,
-        skillrackRank: studentToEdit.pgp?.skillrackRank ?? studentToEdit.pgpSkillrackRank ?? 0,
-        // AtCoder
-        atcoderId: studentToEdit.atcoderId || studentToEdit.atcoderUsername || '',
-        atcoderRating: studentToEdit.atcoderRating ?? 0,
-        atcoderSolved: studentToEdit.atcoderSolved ?? 0,
-        // Codeforces
-        codeforcesId: studentToEdit.codeforcesId || studentToEdit.codeforcesUsername || '',
-        codeforcesRating: studentToEdit.codeforcesRating ?? 0,
-        codeforcesSolved: studentToEdit.codeforcesSolved ?? 0,
-        // Digri; read legacy property names from existing records.
-        digriId: studentToEdit.digriId || studentToEdit.degreId || studentToEdit.digriUsername || '',
-        digriScore: studentToEdit.digriScore ?? studentToEdit.degreScore ?? studentToEdit.degreAiAssessmentScore ?? 0,
-        digriSolved: studentToEdit.digriSolved ?? studentToEdit.degreSolved ?? 0
-      });
-    } else {
-      setFormData({
-        rollNo: '',
-        name: '',
-        department: 'CSE',
-        gender: 'Male',
-        batch: '2023-2027',
-        academicYear: 3,
-        section: 'A',
-        leetcodeId: '',
-        contestRating: 1650,
-        contestAttended: 15,
-        globalRank: 20000,
-        topPercentage: '3.5%',
-        solvedTotal: 500,
-        solvedEasy: 150,
-        solvedMedium: 270,
-        solvedHard: 80,
-        skillrackUsername: '',
-        points: 1850,
-        programsSolved: 720,
-        codeTests: 45,
-        codeTracks: 32,
-        codeTutor: 88,
-        dc: 180,
-        dt: 175,
-        aptitudeScore: 85,
-        skillrackRank: 1250,
-        atcoderId: '',
-        atcoderRating: 1200,
-        atcoderSolved: 140,
-        codeforcesId: '',
-        codeforcesRating: 1350,
-        codeforcesSolved: 190,
-        digriId: '',
-        digriScore: 88.5,
-        digriSolved: 120
-      });
+    setSaveError('');
+    if (!isOpen) return;
+
+    if (!studentToEdit) {
+      setFormData(EMPTY_FORM);
+      return;
+    }
+
+    setFormData(mapStudentToForm(studentToEdit));
+
+    const hasPlatformPayload = Boolean(
+      (studentToEdit.platformMetrics && Object.keys(studentToEdit.platformMetrics).length > 0)
+      || (Array.isArray(studentToEdit.platformPerformance) && studentToEdit.platformPerformance.length > 0)
+    );
+    const rollNo = studentToEdit.rollNo || studentToEdit.registerNumber;
+    if (!hasPlatformPayload && rollNo) {
+      let active = true;
+      fetchStudentDetail(rollNo)
+        .then((detail) => {
+          if (active && detail) {
+            setFormData(mapStudentToForm({ ...studentToEdit, ...detail }));
+          }
+        })
+        .catch(() => {});
+      return () => {
+        active = false;
+      };
     }
   }, [studentToEdit, isOpen]);
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e) => {
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.name || !formData.rollNo) return;
+    if (!formData.name.trim() || !formData.rollNo.trim() || saving) return;
+
+    setSaveError('');
+    setSaving(true);
+
+    const contestRating = toOptionalNumber(formData.contestRating);
+    const globalRank = toOptionalNumber(formData.globalRank);
+    const solvedTotal = toOptionalNumber(formData.solvedTotal);
+    const points = toOptionalNumber(formData.points);
+    const programsSolved = toOptionalNumber(formData.programsSolved);
+    const aptitudeScore = toOptionalNumber(formData.aptitudeScore);
+    const skillrackRank = toOptionalNumber(formData.skillrackRank);
+    const atcoderRating = toOptionalNumber(formData.atcoderRating);
+    const atcoderSolved = toOptionalNumber(formData.atcoderSolved);
+    const atcoderRank = toOptionalNumber(formData.atcoderRank);
+    const codeforcesRating = toOptionalNumber(formData.codeforcesRating);
+    const codeforcesSolved = toOptionalNumber(formData.codeforcesSolved);
+    const codeforcesRank = toOptionalNumber(formData.codeforcesRank);
+    const digriScore = toOptionalNumber(formData.digriScore);
+    const digriSolved = toOptionalNumber(formData.digriSolved);
 
     const studentRecord = {
-      id: formData.rollNo,
+      id: formData.rollNo.toUpperCase().trim(),
       rollNo: formData.rollNo.toUpperCase().trim(),
       name: formData.name.trim(),
       department: formData.department,
       gender: formData.gender,
       batch: formData.batch,
       academicYear: Number(formData.academicYear),
-      section: formData.section.toUpperCase(),
-      // Top-level fields for Spring Boot StudentSaveRequest
-      leetcodeId: formData.leetcodeId.trim(),
-      contestRating: Number(formData.contestRating) || 0,
-      contestAttended: Number(formData.contestAttended) || 0,
-      globalRank: Number(formData.globalRank) || 0,
-      topPercentage: formData.topPercentage,
-      solvedTotal: Number(formData.solvedTotal) || 0,
-      solvedEasy: Number(formData.solvedEasy) || 0,
-      solvedMedium: Number(formData.solvedMedium) || 0,
-      solvedHard: Number(formData.solvedHard) || 0,
-      // SkillRack
-      points: Number(formData.points) || 0,
-      programsSolved: Number(formData.programsSolved) || 0,
-      codeTests: Number(formData.codeTests) || 0,
-      codeTracks: Number(formData.codeTracks) || 0,
-      codeTutor: Number(formData.codeTutor) || 0,
-      dc: Number(formData.dc) || 0,
-      dt: Number(formData.dt) || 0,
-      aptitudeScore: Number(formData.aptitudeScore) || 0,
-      skillrackRank: Number(formData.skillrackRank) || 0,
-      // AtCoder
-      atcoderId: formData.atcoderId.trim(),
-      atcoderRating: Number(formData.atcoderRating) || 0,
-      atcoderSolved: Number(formData.atcoderSolved) || 0,
-      // Codeforces
-      codeforcesId: formData.codeforcesId.trim(),
-      codeforcesRating: Number(formData.codeforcesRating) || 0,
-      codeforcesSolved: Number(formData.codeforcesSolved) || 0,
-      // Digri
-      digriId: formData.digriId.trim(),
-      digriScore: Number(formData.digriScore) || 0,
-      digriSolved: Number(formData.digriSolved) || 0,
-      // Legacy nested structures for backward compatibility
+      section: formData.section.toUpperCase().trim(),
+      leetcodeId: formData.leetcodeId.trim() || null,
+      contestRating,
+      globalRank,
+      solvedTotal,
+      points,
+      programsSolved,
+      aptitudeScore,
+      skillrackRank,
+      atcoderId: formData.atcoderId.trim() || null,
+      atcoderRating,
+      atcoderSolved,
+      atcoderRank,
+      codeforcesId: formData.codeforcesId.trim() || null,
+      codeforcesRating,
+      codeforcesSolved,
+      codeforcesRank,
+      digriId: formData.digriId.trim() || null,
+      digriScore,
+      digriSolved,
       leetcode: {
         leetcodeId: formData.leetcodeId.trim(),
-        contestRating: Number(formData.contestRating) || 0,
-        contestAttended: Number(formData.contestAttended) || 0,
-        globalRank: Number(formData.globalRank) || 0,
-        topPercentage: formData.topPercentage,
-        solvedTotal: Number(formData.solvedTotal) || 0,
-        solvedEasy: Number(formData.solvedEasy) || 0,
-        solvedMedium: Number(formData.solvedMedium) || 0,
-        solvedHard: Number(formData.solvedHard) || 0
+        contestRating,
+        globalRank,
+        solvedTotal
       },
       pgp: {
-        points: Number(formData.points) || 0,
-        programsSolved: Number(formData.programsSolved) || 0,
-        codeTests: Number(formData.codeTests) || 0,
-        codeTracks: Number(formData.codeTracks) || 0,
-        codeTutor: Number(formData.codeTutor) || 0,
-        dc: Number(formData.dc) || 0,
-        dt: Number(formData.dt) || 0,
-        aptitudeScore: Number(formData.aptitudeScore) || 0,
-        skillrackRank: Number(formData.skillrackRank) || 0
+        points,
+        programsSolved,
+        aptitudeScore,
+        skillrackRank
       }
     };
 
-    onSave(studentRecord);
-    onClose();
+    try {
+      await onSave(studentRecord);
+      onClose();
+    } catch (err) {
+      setSaveError(err?.message || 'Unable to save student record. Please check your input and admin session.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const inputStyle = {
+    width: '100%',
+    padding: '0.45rem 0.55rem',
+    borderRadius: '6px',
+    border: '1px solid var(--border-color)',
+    background: 'var(--bg-card)',
+    color: 'var(--text-main)'
   };
 
   return (
@@ -217,26 +224,44 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
             {studentToEdit ? <Edit3 size={20} /> : <Plus size={20} />}
             <span>{studentToEdit ? 'Edit Coder Profile' : 'Add New Student Coder'}</span>
           </h3>
-          <button className="btn btn-navy" style={{ padding: '0.35rem' }} onClick={onClose}>
+          <button type="button" className="btn btn-navy" style={{ padding: '0.35rem' }} onClick={onClose}>
             <X size={18} />
           </button>
         </div>
 
         <form onSubmit={handleSubmit} className="modal-body" style={{ padding: '1.25rem' }}>
+          {saveError && (
+            <div
+              role="alert"
+              style={{
+                background: 'rgba(239, 68, 68, 0.12)',
+                border: '1px solid rgba(239, 68, 68, 0.35)',
+                color: '#EF4444',
+                padding: '0.65rem 0.85rem',
+                borderRadius: '8px',
+                marginBottom: '1rem',
+                fontSize: '0.8rem',
+                fontWeight: 700
+              }}
+            >
+              {saveError}
+            </div>
+          )}
+
           {/* Base Demographics Section */}
           <div style={{ marginBottom: '1.25rem' }}>
             <div style={{ fontSize: '0.8rem', fontWeight: 800, color: 'var(--text-muted)', textTransform: 'uppercase', marginBottom: '0.5rem' }}>
               Base Student Demographics
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: '1fr 2fr', gap: '0.75rem', marginBottom: '0.75rem' }}>
+            <div className="editor-identity-grid" style={{ marginBottom: '0.75rem' }}>
               <div>
                 <label style={{ fontSize: '0.75rem', fontWeight: 700, display: 'block', marginBottom: '0.2rem' }}>ROLL / REG NO *</label>
                 <input
                   type="text"
                   required
                   placeholder="e.g. 721421104042"
-                  style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-main)' }}
+                  style={inputStyle}
                   value={formData.rollNo}
                   onChange={(e) => setFormData({ ...formData, rollNo: e.target.value })}
                 />
@@ -247,14 +272,14 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
                   type="text"
                   required
                   placeholder="e.g. Karthik Raja S"
-                  style={{ width: '100%', padding: '0.5rem', borderRadius: '6px', border: '1px solid var(--border-color)', background: 'var(--bg-primary)', color: 'var(--text-main)' }}
+                  style={inputStyle}
                   value={formData.name}
                   onChange={(e) => setFormData({ ...formData, name: e.target.value })}
                 />
               </div>
             </div>
 
-            <div style={{ display: 'grid', gridTemplateColumns: 'repeat(5, 1fr)', gap: '0.5rem' }}>
+            <div className="editor-demographics-grid">
               <div>
                 <label style={{ fontSize: '0.75rem', fontWeight: 700, display: 'block', marginBottom: '0.2rem' }}>DEPT</label>
                 <select
@@ -370,41 +395,22 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
           {/* Tab 1: LeetCode */}
           {activePlatformTab === 'leetcode' && (
             <div style={{ background: 'var(--bg-primary)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', marginBottom: '1rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.6rem', marginBottom: '0.6rem' }}>
+              <div className="editor-metrics-grid-4">
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Username</span>
-                  <input type="text" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.leetcodeId} onChange={(e) => setFormData({ ...formData, leetcodeId: e.target.value })} placeholder="username" />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Username</span>
+                  <input type="text" style={inputStyle} value={formData.leetcodeId} onChange={(e) => setFormData({ ...formData, leetcodeId: e.target.value })} placeholder="username" />
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Contest Rating</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.contestRating} onChange={(e) => setFormData({ ...formData, contestRating: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Contest Rating</span>
+                  <input type="number" style={inputStyle} value={formData.contestRating} onChange={(e) => setFormData({ ...formData, contestRating: e.target.value })} placeholder="e.g. 1650" />
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Contests Attended</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.contestAttended} onChange={(e) => setFormData({ ...formData, contestAttended: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Global Rank</span>
+                  <input type="number" style={inputStyle} value={formData.globalRank} onChange={(e) => setFormData({ ...formData, globalRank: e.target.value })} placeholder="e.g. 125000" />
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Global Rank</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.globalRank} onChange={(e) => setFormData({ ...formData, globalRank: e.target.value })} />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.6rem' }}>
-                <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>ALL Solved</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.solvedTotal} onChange={(e) => setFormData({ ...formData, solvedTotal: e.target.value })} />
-                </div>
-                <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Easy</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.solvedEasy} onChange={(e) => setFormData({ ...formData, solvedEasy: e.target.value })} />
-                </div>
-                <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Medium</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.solvedMedium} onChange={(e) => setFormData({ ...formData, solvedMedium: e.target.value })} />
-                </div>
-                <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Hard</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.solvedHard} onChange={(e) => setFormData({ ...formData, solvedHard: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Problems Solved</span>
+                  <input type="number" style={inputStyle} value={formData.solvedTotal} onChange={(e) => setFormData({ ...formData, solvedTotal: e.target.value })} placeholder="e.g. 250" />
                 </div>
               </div>
             </div>
@@ -413,37 +419,22 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
           {/* Tab 2: SkillRack / PGP */}
           {activePlatformTab === 'skillrack' && (
             <div style={{ background: 'var(--bg-primary)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', marginBottom: '1rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.6rem', marginBottom: '0.6rem' }}>
+              <div className="editor-metrics-grid-4">
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Total Points</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.points} onChange={(e) => setFormData({ ...formData, points: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>SkillRack Points</span>
+                  <input type="number" style={inputStyle} value={formData.points} onChange={(e) => setFormData({ ...formData, points: e.target.value })} placeholder="e.g. 3000" />
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Programs Solved</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.programsSolved} onChange={(e) => setFormData({ ...formData, programsSolved: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Programs Solved</span>
+                  <input type="number" style={inputStyle} value={formData.programsSolved} onChange={(e) => setFormData({ ...formData, programsSolved: e.target.value })} placeholder="e.g. 420" />
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>SkillRack Rank</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.skillrackRank} onChange={(e) => setFormData({ ...formData, skillrackRank: e.target.value })} />
-                </div>
-              </div>
-
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(4, 1fr)', gap: '0.6rem' }}>
-                <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Daily Challenge (DC)</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.dc} onChange={(e) => setFormData({ ...formData, dc: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>SkillRack Rank</span>
+                  <input type="number" style={inputStyle} value={formData.skillrackRank} onChange={(e) => setFormData({ ...formData, skillrackRank: e.target.value })} placeholder="e.g. 25000" />
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Daily Test (DT)</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.dt} onChange={(e) => setFormData({ ...formData, dt: e.target.value })} />
-                </div>
-                <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Code Tests</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.codeTests} onChange={(e) => setFormData({ ...formData, codeTests: e.target.value })} />
-                </div>
-                <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Aptitude Score</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.aptitudeScore} onChange={(e) => setFormData({ ...formData, aptitudeScore: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Aptitude Score</span>
+                  <input type="number" style={inputStyle} value={formData.aptitudeScore} onChange={(e) => setFormData({ ...formData, aptitudeScore: e.target.value })} placeholder="e.g. 85" />
                 </div>
               </div>
             </div>
@@ -452,18 +443,22 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
           {/* Tab 3: AtCoder */}
           {activePlatformTab === 'atcoder' && (
             <div style={{ background: 'var(--bg-primary)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', marginBottom: '1rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.6rem' }}>
+              <div className="editor-metrics-grid-4">
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>AtCoder Handle</span>
-                  <input type="text" placeholder="atcoder_username" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.atcoderId} onChange={(e) => setFormData({ ...formData, atcoderId: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>AtCoder Handle</span>
+                  <input type="text" placeholder="atcoder_username" style={inputStyle} value={formData.atcoderId} onChange={(e) => setFormData({ ...formData, atcoderId: e.target.value })} />
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>AtCoder Rating</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.atcoderRating} onChange={(e) => setFormData({ ...formData, atcoderRating: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Contest Rating</span>
+                  <input type="number" style={inputStyle} value={formData.atcoderRating} onChange={(e) => setFormData({ ...formData, atcoderRating: e.target.value })} placeholder="e.g. 1200" />
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Problems Solved</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.atcoderSolved} onChange={(e) => setFormData({ ...formData, atcoderSolved: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Problems Solved</span>
+                  <input type="number" style={inputStyle} value={formData.atcoderSolved} onChange={(e) => setFormData({ ...formData, atcoderSolved: e.target.value })} placeholder="e.g. 140" />
+                </div>
+                <div>
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Global Rank</span>
+                  <input type="number" style={inputStyle} value={formData.atcoderRank} onChange={(e) => setFormData({ ...formData, atcoderRank: e.target.value })} placeholder="e.g. 15000" />
                 </div>
               </div>
             </div>
@@ -472,18 +467,22 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
           {/* Tab 4: Codeforces */}
           {activePlatformTab === 'codeforces' && (
             <div style={{ background: 'var(--bg-primary)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', marginBottom: '1rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.6rem' }}>
+              <div className="editor-metrics-grid-4">
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Codeforces Handle</span>
-                  <input type="text" placeholder="cf_handle" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.codeforcesId} onChange={(e) => setFormData({ ...formData, codeforcesId: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Codeforces Handle</span>
+                  <input type="text" placeholder="cf_handle" style={inputStyle} value={formData.codeforcesId} onChange={(e) => setFormData({ ...formData, codeforcesId: e.target.value })} />
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Contest Rating</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.codeforcesRating} onChange={(e) => setFormData({ ...formData, codeforcesRating: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Contest Rating</span>
+                  <input type="number" style={inputStyle} value={formData.codeforcesRating} onChange={(e) => setFormData({ ...formData, codeforcesRating: e.target.value })} placeholder="e.g. 1350" />
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Problems Solved</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.codeforcesSolved} onChange={(e) => setFormData({ ...formData, codeforcesSolved: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Problems Solved</span>
+                  <input type="number" style={inputStyle} value={formData.codeforcesSolved} onChange={(e) => setFormData({ ...formData, codeforcesSolved: e.target.value })} placeholder="e.g. 190" />
+                </div>
+                <div>
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Global Rank</span>
+                  <input type="number" style={inputStyle} value={formData.codeforcesRank} onChange={(e) => setFormData({ ...formData, codeforcesRank: e.target.value })} placeholder="e.g. 12450" />
                 </div>
               </div>
             </div>
@@ -492,18 +491,18 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
           {/* Tab 5: Digri */}
           {activePlatformTab === 'digri' && (
             <div style={{ background: 'var(--bg-primary)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', marginBottom: '1rem' }}>
-              <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, 1fr)', gap: '0.6rem' }}>
+              <div className="editor-metrics-grid-3">
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Digri ID / Email</span>
-                  <input type="text" placeholder="digri_id" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.digriId} onChange={(e) => setFormData({ ...formData, digriId: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Digri ID / Email</span>
+                  <input type="text" placeholder="digri_id" style={inputStyle} value={formData.digriId} onChange={(e) => setFormData({ ...formData, digriId: e.target.value })} />
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Assessment Score</span>
-                  <input type="number" min="0" max="100" step="0.1" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.digriScore} onChange={(e) => setFormData({ ...formData, digriScore: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Assessment Score (0–100)</span>
+                  <input type="number" min="0" max="100" step="0.1" style={inputStyle} value={formData.digriScore} onChange={(e) => setFormData({ ...formData, digriScore: e.target.value })} placeholder="e.g. 88.5" />
                 </div>
                 <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700 }}>Problems Solved</span>
-                  <input type="number" style={{ width: '100%', padding: '0.4rem', borderRadius: '4px', border: '1px solid var(--border-color)' }} value={formData.digriSolved} onChange={(e) => setFormData({ ...formData, digriSolved: e.target.value })} />
+                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Problems Solved</span>
+                  <input type="number" style={inputStyle} value={formData.digriSolved} onChange={(e) => setFormData({ ...formData, digriSolved: e.target.value })} placeholder="e.g. 120" />
                 </div>
               </div>
             </div>
@@ -511,12 +510,12 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
 
           {/* Actions */}
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: '0.75rem', marginTop: '1.25rem' }}>
-            <button type="button" className="btn btn-outline" onClick={onClose}>
+            <button type="button" className="btn btn-outline" onClick={onClose} disabled={saving}>
               Cancel
             </button>
-            <button type="submit" className="btn btn-gold">
+            <button type="submit" className="btn btn-gold" disabled={saving}>
               <Save size={16} />
-              <span>{studentToEdit ? 'Update Profile' : 'Save Coder'}</span>
+              <span>{saving ? 'Saving...' : (studentToEdit ? 'Update Profile' : 'Save Coder')}</span>
             </button>
           </div>
         </form>

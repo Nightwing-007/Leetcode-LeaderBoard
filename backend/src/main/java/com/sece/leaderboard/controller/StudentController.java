@@ -15,6 +15,7 @@ import java.math.BigDecimal;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.NoSuchElementException;
 import java.util.Optional;
 
 /**
@@ -62,7 +63,7 @@ public class StudentController {
     @GetMapping("/{registerNumber}")
     public ResponseEntity<StudentDetailDto> getStudentByRegisterNumber(@PathVariable String registerNumber) {
         Student s = studentRepository.findByRegisterNumberIgnoreCase(registerNumber.trim())
-                .orElseThrow(() -> new IllegalArgumentException("Student not found with register number: " + registerNumber));
+                .orElseThrow(() -> new NoSuchElementException("Student not found with register number: " + registerNumber));
 
         StudentDetailDto dto = new StudentDetailDto();
 

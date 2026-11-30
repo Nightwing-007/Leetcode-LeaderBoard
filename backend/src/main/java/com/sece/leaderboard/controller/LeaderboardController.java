@@ -27,13 +27,22 @@ public class LeaderboardController {
     @GetMapping("/college-toppers")
     public ResponseEntity<PaginatedResponse<LeaderboardRowDto>> getCollegeToppers(
             @RequestParam(required = false, defaultValue = "All") String dept,
+            @RequestParam(required = false) String department,
             @RequestParam(required = false) Integer academicYear,
-            @RequestParam(required = false, defaultValue = "") String query,
+            @RequestParam(required = false, defaultValue = "All") String batch,
+            @RequestParam(required = false, defaultValue = "All") String section,
+            @RequestParam(required = false, defaultValue = "All") String gender,
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false, defaultValue = "rank") String sortBy,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size
     ) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("rank").ascending());
-        return ResponseEntity.ok(PaginatedResponse.from(leaderboardService.getCollegeToppers(dept, academicYear, query, pageable)));
+        Pageable pageable = PageRequest.of(page, size);
+        return ResponseEntity.ok(PaginatedResponse.from(leaderboardService.getCollegeToppers(
+                resolveDepartment(dept, department), academicYear, batch, section, gender,
+                resolveSearchQuery(query, search), sortBy, pageable
+        )));
     }
 
     /**
@@ -43,12 +52,21 @@ public class LeaderboardController {
     public ResponseEntity<PaginatedResponse<LeaderboardRowDto>> getYearToppers(
             @RequestParam(required = false) Integer academicYear,
             @RequestParam(required = false, defaultValue = "All") String dept,
-            @RequestParam(required = false, defaultValue = "") String query,
+            @RequestParam(required = false) String department,
+            @RequestParam(required = false, defaultValue = "All") String batch,
+            @RequestParam(required = false, defaultValue = "All") String section,
+            @RequestParam(required = false, defaultValue = "All") String gender,
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false, defaultValue = "rank") String sortBy,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size
     ) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("rank").ascending());
-        return ResponseEntity.ok(PaginatedResponse.from(leaderboardService.getYearToppers(academicYear, dept, query, pageable)));
+        Pageable pageable = PageRequest.of(page, size);
+        return ResponseEntity.ok(PaginatedResponse.from(leaderboardService.getYearToppers(
+                academicYear, resolveDepartment(dept, department), batch, section, gender,
+                resolveSearchQuery(query, search), sortBy, pageable
+        )));
     }
 
     /**
@@ -57,13 +75,22 @@ public class LeaderboardController {
     @GetMapping("/department-toppers")
     public ResponseEntity<PaginatedResponse<LeaderboardRowDto>> getDepartmentToppers(
             @RequestParam(required = false, defaultValue = "All") String dept,
+            @RequestParam(required = false) String department,
             @RequestParam(required = false) Integer academicYear,
-            @RequestParam(required = false, defaultValue = "") String query,
+            @RequestParam(required = false, defaultValue = "All") String batch,
+            @RequestParam(required = false, defaultValue = "All") String section,
+            @RequestParam(required = false, defaultValue = "All") String gender,
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false, defaultValue = "rank") String sortBy,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size
     ) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("rank").ascending());
-        return ResponseEntity.ok(PaginatedResponse.from(leaderboardService.getDepartmentToppers(dept, academicYear, query, pageable)));
+        Pageable pageable = PageRequest.of(page, size);
+        return ResponseEntity.ok(PaginatedResponse.from(leaderboardService.getDepartmentToppers(
+                resolveDepartment(dept, department), academicYear, batch, section, gender,
+                resolveSearchQuery(query, search), sortBy, pageable
+        )));
     }
 
     /**
@@ -72,13 +99,22 @@ public class LeaderboardController {
     @GetMapping("/department-year-toppers")
     public ResponseEntity<PaginatedResponse<LeaderboardRowDto>> getDepartmentYearToppers(
             @RequestParam(required = false, defaultValue = "All") String dept,
+            @RequestParam(required = false) String department,
             @RequestParam(required = false) Integer academicYear,
-            @RequestParam(required = false, defaultValue = "") String query,
+            @RequestParam(required = false, defaultValue = "All") String batch,
+            @RequestParam(required = false, defaultValue = "All") String section,
+            @RequestParam(required = false, defaultValue = "All") String gender,
+            @RequestParam(required = false) String query,
+            @RequestParam(required = false) String search,
+            @RequestParam(required = false, defaultValue = "rank") String sortBy,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "50") int size
     ) {
-        Pageable pageable = PageRequest.of(page, size, Sort.by("rank").ascending());
-        return ResponseEntity.ok(PaginatedResponse.from(leaderboardService.getDepartmentYearToppers(dept, academicYear, query, pageable)));
+        Pageable pageable = PageRequest.of(page, size);
+        return ResponseEntity.ok(PaginatedResponse.from(leaderboardService.getDepartmentYearToppers(
+                resolveDepartment(dept, department), academicYear, batch, section, gender,
+                resolveSearchQuery(query, search), sortBy, pageable
+        )));
     }
 
     /**
@@ -201,5 +237,9 @@ public class LeaderboardController {
 
     private static String resolveSearchQuery(String query, String search) {
         return search != null && !search.isBlank() ? search : query;
+    }
+
+    private static String resolveDepartment(String dept, String department) {
+        return department != null && !department.isBlank() ? department : dept;
     }
 }

@@ -63,6 +63,8 @@
 
   --theme-select-active-bg: rgba(0, 51, 102, 0.08);
   --theme-select-active-color: #003366;
+  --text-brand: var(--sece-navy-700);
+  --text-brand-strong: var(--sece-navy-900);
 }
 
 /* Dark Theme Override */
@@ -77,6 +79,8 @@
   --text-main: #F8FAFC;
   --text-muted: #94A3B8;
   --text-light: #64748B;
+  --text-brand: #93C5FD;
+  --text-brand-strong: #F8FAFC;
 
   --sece-navy-100: rgba(0, 86, 179, 0.25);
   --sece-navy-50:  rgba(0, 86, 179, 0.15);
@@ -108,6 +112,8 @@
   --sece-navy-500: #60A5FA;
   --sece-navy-100: #EFF6FF;
   --sece-navy-50:  #F8FAFC;
+  --text-brand: #2563EB;
+  --text-brand-strong: #1E40AF;
 
   --sece-gold-600: #D97706;
   --sece-gold-500: #F59E0B;
@@ -139,6 +145,7 @@ body {
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
   min-height: 100vh;
+  overflow-x: clip;
   transition: background-color 0.4s ease, color 0.3s ease;
   position: relative;
 }
@@ -184,6 +191,7 @@ body::before {
 .app-root {
   position: relative;
   z-index: 1;
+  overflow-x: clip;
   animation: pageEnter 0.6s var(--ease-smooth) both;
 }
 
@@ -837,7 +845,7 @@ h1, h2, h3, h4, h5, h6 {
 
 .dept-tag {
   background: var(--sece-navy-100);
-  color: var(--sece-navy-700);
+  color: var(--text-brand);
   font-weight: 700;
   font-size: 0.75rem;
   padding: 0.25rem 0.65rem;
@@ -2665,7 +2673,7 @@ tr:hover .badge-dept {
   background: rgba(0, 40, 85, 0.03);
 }
 
-body.dark .student-table-row:hover {
+[data-theme="dark"] .student-table-row:hover {
   background: rgba(255, 255, 255, 0.04);
 }
 
@@ -2674,7 +2682,7 @@ body.dark .student-table-row:hover {
   border-left: 4px solid var(--sece-gold-500) !important;
 }
 
-body.dark .student-table-row.row-expanded {
+[data-theme="dark"] .student-table-row.row-expanded {
   background: rgba(255, 184, 0, 0.12) !important;
 }
 
@@ -2728,7 +2736,19 @@ body.dark .student-table-row.row-expanded {
   box-shadow: 0 14px 40px rgba(0, 40, 85, 0.14), 0 2px 6px rgba(0, 0, 0, 0.06);
 }
 
-body.dark .student-inline-card {
+@media (max-width: 768px) {
+  .expanded-detail-row td {
+    padding: 0.5rem 0.5rem 1rem 0.5rem !important;
+  }
+
+  .student-inline-card {
+    position: sticky;
+    left: 0;
+    max-width: calc(100vw - 2rem);
+  }
+}
+
+[data-theme="dark"] .student-inline-card {
   background: #0B192C;
   border-color: rgba(255, 184, 0, 0.35);
   box-shadow: 0 12px 36px rgba(0, 0, 0, 0.4);
@@ -3246,4 +3266,56 @@ body.dark .student-inline-card {
   border: 1px solid rgba(255, 184, 0, 0.3) !important;
 }
 
+[data-theme="dark"] .tv-department-metric-primary {
+  color: var(--text-brand-strong);
+}
+
+[data-theme="dark"] .page-indicator {
+  color: var(--text-brand);
+}
+
+/* ==========================================================================
+   RESPONSIVE DATA EDITOR FORM GRIDS
+   ========================================================================== */
+.editor-identity-grid {
+  display: grid;
+  grid-template-columns: 1fr 2fr;
+  gap: 0.75rem;
+}
+
+.editor-demographics-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+}
+
+.editor-metrics-grid-4 {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 0.75rem;
+}
+
+.editor-metrics-grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 0.75rem;
+}
+
+@media (max-width: 768px) {
+  .editor-identity-grid,
+  .editor-demographics-grid,
+  .editor-metrics-grid-4,
+  .editor-metrics-grid-3 {
+    grid-template-columns: repeat(2, 1fr);
+  }
+}
+
+@media (max-width: 520px) {
+  .editor-identity-grid,
+  .editor-demographics-grid,
+  .editor-metrics-grid-4,
+  .editor-metrics-grid-3 {
+    grid-template-columns: 1fr;
+  }
+}
 

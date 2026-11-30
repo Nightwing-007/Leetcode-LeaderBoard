@@ -110,6 +110,14 @@ public class WeekTrackingService {
 
     @Transactional
     public void saveWeeklyPerformance(TrackingWeek week, Student student, CodingPlatform platform,
+                                      PlatformPerformance performance) {
+        Map<WeeklyPerformanceKey, WeeklyPlatformPerformance> cache =
+                loadWeeklyPerformanceCache(week, List.of(platform.getId()));
+        saveWeeklyPerformance(week, student, platform, performance, cache);
+    }
+
+    @Transactional
+    public void saveWeeklyPerformance(TrackingWeek week, Student student, CodingPlatform platform,
                                      PlatformPerformance performance,
                                      Map<WeeklyPerformanceKey, WeeklyPlatformPerformance> cache) {
         BigDecimal normalizedScore = normalizeScore(platform, performance);
@@ -127,6 +135,11 @@ public class WeekTrackingService {
 
     @Transactional
     public void refreshCurrentPerformance() {
+        refreshCurrentPerformance(true);
+    }
+
+    @Transactional
+    public void refreshCurrentPerformance(boolean pruneDroppedPlatformRows) {
         List<Integer> platformIds = weeklyPerformanceRepository.findDistinctPlatformIds();
         if (platformIds.isEmpty()) {
             return;
@@ -145,10 +158,14 @@ public class WeekTrackingService {
                 currentByKey.put(new PlatformPerformanceKey(
                         row.getStudent().getId(), row.getPlatform().getId()), row)
         );
+        java.util.Set<PlatformPerformanceKey> latestKeys = new java.util.HashSet<>();
+        java.util.Set<Integer> platformsInLatestWeek = new java.util.HashSet<>();
         List<PlatformPerformance> currentRows = latestRows.stream()
                 .map(weekly -> {
                     PlatformPerformanceKey key = new PlatformPerformanceKey(
                             weekly.getStudent().getId(), weekly.getPlatform().getId());
+                    latestKeys.add(key);
+                    platformsInLatestWeek.add(weekly.getPlatform().getId());
                     PlatformPerformance current = currentByKey.get(key);
                     if (current == null) {
                         current = new PlatformPerformance(weekly.getStudent(), weekly.getPlatform());
@@ -164,6 +181,17 @@ public class WeekTrackingService {
                 })
                 .toList();
         platformPerformanceRepository.saveAll(currentRows);
+
+        if (pruneDroppedPlatformRows && !platformsInLatestWeek.isEmpty()) {
+            List<PlatformPerformance> staleRows = currentByKey.entrySet().stream()
+                    .filter(entry -> platformsInLatestWeek.contains(entry.getKey().platformId())
+                            && !latestKeys.contains(entry.getKey()))
+                    .map(Map.Entry::getValue)
+                    .toList();
+            if (!staleRows.isEmpty()) {
+                platformPerformanceRepository.deleteAllInBatch(staleRows);
+            }
+        }
     }
 
     private void archiveWeek(TrackingWeek week) {

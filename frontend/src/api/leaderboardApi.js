@@ -162,39 +162,30 @@ export function removeAdminToken() {
  * Admin authentication endpoint with JWT token generation.
  */
 export async function loginAdmin(username, password) {
+  let res;
   try {
-    const res = await fetch(`${API_BASE_URL}/auth/login`, {
+    res = await fetch(`${API_BASE_URL}/auth/login`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json'
       },
       body: JSON.stringify({ username, password })
     });
-
-    if (!res.ok) {
-      const errData = await res.json().catch(() => ({}));
-      throw new Error(errData.message || errData.error || 'Invalid admin credentials');
-    }
-
-    const data = await res.json();
-    if (data && data.token) {
-      setAdminToken(data.token);
-    }
-    return data;
   } catch (err) {
-    if (err.message && err.message.includes('Invalid admin credentials')) {
-      throw err;
-    }
-    // If backend is unreachable, allow offline demo admin credentials
-    const u = String(username).toLowerCase().trim();
-    const p = String(password).trim();
-    if ((u === 'admin' && (p === 'admin' || p === 'admin123' || p === 'sece@2024')) || (u === 'sece' && p === 'sece')) {
-      const mockToken = 'offline_admin_token_' + Date.now();
-      setAdminToken(mockToken);
-      return { token: mockToken, user: { username: u, role: 'ROLE_ADMIN' } };
-    }
-    throw new Error(err.message || 'Authentication failed. Please verify your credentials.');
+    throw new Error('Unable to reach authentication server. Please verify backend connectivity.');
   }
+
+  if (!res.ok) {
+    const errData = await res.json().catch(() => ({}));
+    throw new Error(errData.message || errData.error || 'Invalid admin credentials');
+  }
+
+  const data = await res.json();
+  if (!data || !data.token) {
+    throw new Error('Authentication server returned an invalid token response.');
+  }
+  setAdminToken(data.token);
+  return data;
 }
 
 function getAuthHeaders(token) {

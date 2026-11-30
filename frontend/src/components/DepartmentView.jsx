@@ -12,7 +12,14 @@ function getStudentCategoryTier(student) {
     if (lower === 'solver') return 'Solver';
     return 'Starter';
   }
-  const score = student.overallScore != null ? Number(student.overallScore) : (student.compositeScore ?? calculateCompositeScore(student));
+  const hasExplicitScore = student.overallScore != null || student.compositeScore !== undefined;
+  const rawScore = student.overallScore != null
+    ? Number(student.overallScore)
+    : (student.compositeScore !== undefined ? student.compositeScore : calculateCompositeScore(student));
+  if (hasExplicitScore && rawScore == null) {
+    return 'Unscored';
+  }
+  const score = Number(rawScore ?? 0);
   if (score >= 500) {
     if (score >= 3500) return 'Elite';
     if (score >= 2500) return 'Specialist';
@@ -48,10 +55,17 @@ export function DepartmentView({ students, onSelectStudent, activeTab = 'college
     let avgLabel = 'Avg Rating';
 
     if (isTopperTab) {
-      const getScore = (s) => s.overallScore != null ? Number(s.overallScore) : (s.compositeScore ?? calculateCompositeScore(s));
-      topStudent = [...deptStudents].sort((a, b) => getScore(b) - getScore(a))[0];
-      topScore = topStudent ? Math.round(getScore(topStudent)) : 0;
-      avgScore = Math.round(deptStudents.reduce((sum, s) => sum + getScore(s), 0) / count);
+      const getScore = (s) => {
+        if (s.overallScore != null) return Number(s.overallScore);
+        if (s.compositeScore !== undefined) return s.compositeScore;
+        return calculateCompositeScore(s);
+      };
+      const scoredDeptStudents = deptStudents.filter((s) => getScore(s) != null);
+      topStudent = [...scoredDeptStudents].sort((a, b) => getScore(b) - getScore(a))[0] || deptStudents[0];
+      topScore = scoredDeptStudents.length > 0 ? Math.round(getScore(topStudent)) : null;
+      avgScore = scoredDeptStudents.length > 0
+        ? Math.round(scoredDeptStudents.reduce((sum, s) => sum + getScore(s), 0) / scoredDeptStudents.length)
+        : null;
       totalMetric = deptStudents.reduce((sum, s) => sum + (s.leetcode?.solvedTotal ?? s.lcSolvedTotal ?? 0) + (s.pgp?.programsSolved ?? s.pgpProgramsSolved ?? 0), 0);
       metricLabel = 'Topper Score';
       avgLabel = 'Avg Score';
@@ -134,7 +148,7 @@ export function DepartmentView({ students, onSelectStudent, activeTab = 'college
       else if (tier === 'Specialist') specialists++;
       else if (tier === 'Challenger') challengers++;
       else if (tier === 'Solver') solvers++;
-      else starters++;
+      else if (tier === 'Starter') starters++;
     });
 
     return {
@@ -172,7 +186,7 @@ export function DepartmentView({ students, onSelectStudent, activeTab = 'college
       </div>
 
       {/* Grid of Department Champions */}
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(270px, 1fr))', gap: '1.25rem', marginBottom: '2rem' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 260px), 1fr))', gap: '1.25rem', marginBottom: '2rem' }}>
         {deptStats.map(ds => {
           const deptRank = deptRankMap[ds.dept];
           return (
@@ -198,7 +212,7 @@ export function DepartmentView({ students, onSelectStudent, activeTab = 'college
               </div>
 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem' }}>
-                <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: 'var(--sece-navy-100)', color: 'var(--sece-navy-700)', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem' }}>
+                <div style={{ width: '44px', height: '44px', borderRadius: '50%', background: 'var(--sece-navy-100)', color: 'var(--text-brand)', fontWeight: 800, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: '1.1rem' }}>
                   {ds.topStudent?.name ? ds.topStudent.name.charAt(0) : 'S'}
                 </div>
                 <div>
@@ -213,8 +227,8 @@ export function DepartmentView({ students, onSelectStudent, activeTab = 'college
 
               <div style={{ width: '100%', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '0.5rem', paddingTop: '0.75rem', borderTop: '1px dashed var(--border-color)' }}>
                 <div>
-                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--sece-navy-500)' }}>
-                    {(ds.topScore ?? 0).toLocaleString()}
+                  <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--text-brand)' }}>
+                    {ds.topScore != null ? ds.topScore.toLocaleString() : '—'}
                   </div>
                   <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
                     {ds.metricLabel}
@@ -222,7 +236,7 @@ export function DepartmentView({ students, onSelectStudent, activeTab = 'college
                 </div>
                 <div>
                   <div style={{ fontSize: '1.1rem', fontWeight: 800, color: 'var(--sece-gold-600)' }}>
-                    {(ds.avgScore ?? 0).toLocaleString()}
+                    {ds.avgScore != null ? ds.avgScore.toLocaleString() : '—'}
                   </div>
                   <div style={{ fontSize: '0.7rem', color: 'var(--text-muted)' }}>
                     {ds.avgLabel}
@@ -313,7 +327,7 @@ export function DepartmentView({ students, onSelectStudent, activeTab = 'college
                 <span style={{ background: 'rgba(245, 158, 11, 0.15)', color: '#D97706', border: '1px solid rgba(245, 158, 11, 0.35)', padding: '3px 8px', borderRadius: '6px', fontSize: '0.75rem', fontWeight: 800 }}>
                   🏆 {topSolvedDept.totalSolved.toLocaleString()} Problems
                 </span>
-                <span style={{ background: 'rgba(0, 86, 179, 0.12)', color: 'var(--sece-navy-500)', border: '1px solid rgba(0, 86, 179, 0.25)', padding: '3px 8px', borderRadius: '6px', fontSize: '0.75rem', fontWeight: 800 }}>
+                <span style={{ background: 'rgba(0, 86, 179, 0.12)', color: 'var(--text-brand)', border: '1px solid rgba(0, 86, 179, 0.25)', padding: '3px 8px', borderRadius: '6px', fontSize: '0.75rem', fontWeight: 800 }}>
                   👥 {topSolvedDept.count} Coders
                 </span>
               </div>

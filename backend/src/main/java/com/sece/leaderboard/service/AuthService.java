@@ -15,8 +15,11 @@ public class AuthService {
 
     public AuthService(
             @Value("${admin.username:admin}") String configuredUsername,
-            @Value("${admin.password:sece2026}") String configuredPassword,
+            @Value("${admin.password}") String configuredPassword,
             JwtUtil jwtUtil) {
+        if (configuredPassword == null || configuredPassword.isBlank()) {
+            throw new IllegalStateException("admin.password (ADMIN_PASSWORD) must be configured.");
+        }
         this.configuredUsername = configuredUsername;
         this.configuredPassword = configuredPassword;
         this.jwtUtil = jwtUtil;

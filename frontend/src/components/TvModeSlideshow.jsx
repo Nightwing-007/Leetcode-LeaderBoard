@@ -40,11 +40,13 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
   const getStudentScore = (s) => {
     if (s.overallScore != null) return Number(s.overallScore);
     if (s.compositeScore != null) return Number(s.compositeScore);
+    if (s.compositeScore === null) return -1;
     const pgpPts = s.pgp?.points ?? s.pgpPoints ?? 0;
     const lcSolved = s.leetcode?.solvedTotal ?? s.lcSolvedTotal ?? 0;
-    const lcRating = s.leetcode?.contestRating ?? s.lcContestRating ?? 1500;
+    const lcRating = s.leetcode?.contestRating ?? s.lcContestRating ?? 0;
     if (pgpPts > 0) return pgpPts;
-    return (lcRating * 2) + (lcSolved * 1.5);
+    if (lcSolved > 0 || lcRating > 0) return (lcRating * 2) + (lcSolved * 1.5);
+    return -1;
   };
 
   const getStudentDisplayStat = (s) => {
@@ -52,10 +54,12 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
       const score = s.overallScore != null ? Number(s.overallScore) : Number(s.compositeScore);
       return `⭐ ${Math.round(score).toLocaleString()} pts`;
     }
+    if (s.compositeScore === null) return 'Unscored';
     const pgpPts = s.pgp?.points ?? s.pgpPoints ?? 0;
     const lcSolved = s.leetcode?.solvedTotal ?? s.lcSolvedTotal ?? 0;
     if (pgpPts > 0) return `${pgpPts.toLocaleString()} PGP pts`;
-    return `${lcSolved} LC Solved`;
+    if (lcSolved > 0) return `${lcSolved} LC Solved`;
+    return 'Unscored';
   };
 
   // Top overall performers
@@ -208,7 +212,7 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
             <div className="tv-slide-heading" style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '1.5rem' }}>
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <Trophy size={32} color="#D99B00" />
-                <h2 style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--sece-navy-900)', margin: 0 }}>
+                <h2 style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--text-brand-strong)', margin: 0 }}>
                   Top 10 College Champions • Elite Institutional Coders
                 </h2>
               </div>
@@ -252,7 +256,7 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
               <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem' }}>
                 <Zap size={32} color="#FFB800" />
                 <div>
-                  <h2 style={{ fontSize: '1.9rem', fontWeight: 900, color: 'var(--sece-navy-900)', margin: 0 }}>
+                  <h2 style={{ fontSize: '1.9rem', fontWeight: 900, color: 'var(--text-brand-strong)', margin: 0 }}>
                     🎯 Last Week's Weekly Assessment Toppers
                   </h2>
                   <p style={{ margin: '2px 0 0 0', fontSize: '0.85rem', color: 'var(--text-muted)', fontWeight: 600 }}>
@@ -317,13 +321,13 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
                             )}
                           </div>
                           <p style={{ margin: '3px 0 0 0', fontSize: '0.85rem', color: 'var(--text-muted)' }}>
-                            {st.rollNo} • <span style={{ fontWeight: 700, color: 'var(--sece-navy-700)' }}>{st.department}</span> ({st.batch || '2024-2028'})
+                            {st.rollNo} • <span style={{ fontWeight: 700, color: 'var(--text-brand)' }}>{st.department}</span> ({st.batch || '2024-2028'})
                           </p>
                         </div>
                       </div>
 
                       <div style={{ textAlign: 'right' }}>
-                        <div style={{ fontSize: '1.45rem', fontWeight: 900, color: isCentum ? '#D99B00' : 'var(--sece-navy-700)' }}>
+                        <div style={{ fontSize: '1.45rem', fontWeight: 900, color: isCentum ? '#D99B00' : 'var(--text-brand)' }}>
                           {score} pts
                         </div>
                         <div style={{ fontSize: '0.75rem', color: 'var(--text-muted)', fontWeight: 600 }}>
@@ -342,8 +346,8 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
         {activeSlide === 2 && (
           <div className="tv-slide tv-slide-departments">
             <div className="tv-slide-heading" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem' }}>
-              <Award size={32} color="var(--sece-navy-700)" />
-              <h2 style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--sece-navy-900)' }}>
+              <Award size={32} color="var(--text-brand)" />
+              <h2 style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--text-brand-strong)' }}>
                 Department Toppers • Benchmark Leaders
               </h2>
             </div>
@@ -358,7 +362,7 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
                   <h4 style={{ fontSize: '1.15rem', fontWeight: 800, marginBottom: '0.25rem' }}>{student.name}</h4>
                   <p style={{ fontSize: '0.8rem', color: 'var(--text-muted)', marginBottom: '0.75rem' }}>{student.rollNo} • {student.batch || '2024-2028'}</p>
                   <div style={{ width: '100%', paddingTop: '0.6rem', borderTop: '1px dashed var(--border-color)', display: 'flex', justifyContent: 'space-between' }}>
-                    <span style={{ fontWeight: 800, color: 'var(--sece-navy-700)', fontSize: '1.1rem' }}>
+                    <span style={{ fontWeight: 800, color: 'var(--text-brand)', fontSize: '1.1rem' }}>
                       {getStudentDisplayStat(student)}
                     </span>
                     <span style={{ fontSize: '0.8rem', color: 'var(--text-light)' }}>
@@ -376,7 +380,7 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
           <div className="tv-slide tv-slide-titans">
             <div className="tv-slide-heading" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem' }}>
               <Flame size={32} color="#DC2626" />
-              <h2 style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--sece-navy-900)' }}>
+              <h2 style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--text-brand-strong)' }}>
                 Coding Titans • Maximum Programs Solved
               </h2>
             </div>
@@ -409,7 +413,7 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
           <div className="tv-slide tv-slide-batches">
             <div className="tv-slide-heading" style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1.5rem' }}>
               <Star size={32} color="#D99B00" />
-              <h2 style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--sece-navy-900)' }}>
+              <h2 style={{ fontSize: '2rem', fontWeight: 900, color: 'var(--text-brand-strong)' }}>
                 Batch Champions • Academic Cohorts
               </h2>
             </div>
@@ -424,7 +428,7 @@ export function TvModeSlideshow({ students = [], onCloseTvMode, soundEnabled }) 
                   <h3 style={{ fontSize: '1.35rem', fontWeight: 800, marginBottom: '0.25rem' }}>{student.name}</h3>
                   <p style={{ fontSize: '0.85rem', color: 'var(--text-muted)', marginBottom: '1rem' }}>{student.rollNo} • {student.department}</p>
                   <div style={{ background: 'var(--bg-primary)', padding: '0.75rem 1.5rem', borderRadius: '12px', width: '100%' }}>
-                    <div style={{ fontSize: '1.4rem', fontWeight: 900, color: 'var(--sece-navy-700)' }}>
+                    <div style={{ fontSize: '1.4rem', fontWeight: 900, color: 'var(--text-brand)' }}>
                       {getStudentDisplayStat(student)}
                     </div>
                   </div>

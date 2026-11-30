@@ -52,8 +52,7 @@ export function Podium({ top3, activeTab = 'leetcode', onSelectStudent, soundEna
     if (activeTab === 'pgp') {
       const pts = student.pgp?.points ?? student.pgpPoints ?? 0;
       const solved = student.pgp?.programsSolved ?? student.pgpProgramsSolved ?? 0;
-      const tests = student.pgp?.codeTests ?? student.pgpCodeTests ?? 0;
-      const rank = student.pgp?.skillrackRank ?? student.pgpSkillrackRank ?? 0;
+      const rank = student.srGlobalRank ?? student.pgp?.skillrackRank ?? student.pgpSkillrackRank ?? 0;
 
       return (
         <div className="podium-stats-grid">
@@ -61,20 +60,16 @@ export function Podium({ top3, activeTab = 'leetcode', onSelectStudent, soundEna
             <div className="val" style={isFirst ? { color: '#D99B00', fontSize: '1.15rem' } : {}}>
               {pts.toLocaleString()}
             </div>
-            <div className="lbl">PGP Points</div>
+            <div className="lbl">SkillRack Points</div>
           </div>
           <div className="p-stat" style={isFirst ? { background: 'rgba(0, 86, 179, 0.12)' } : {}}>
-            <div className="val" style={isFirst ? { color: 'var(--sece-navy-500)', fontSize: '1.15rem' } : {}}>
+            <div className="val" style={isFirst ? { color: 'var(--text-brand)', fontSize: '1.15rem' } : {}}>
               {solved}
             </div>
             <div className="lbl">Programs Solved</div>
           </div>
-          <div className="p-stat">
-            <div className="val">{tests}</div>
-            <div className="lbl">Code Tests</div>
-          </div>
-          <div className="p-stat">
-            <div className="val">{rank > 0 ? `#${rank.toLocaleString()}` : 'N/A'}</div>
+          <div className="p-stat" style={{ gridColumn: 'span 2' }}>
+            <div className="val">{rank > 0 ? `#${Number(rank).toLocaleString()}` : '—'}</div>
             <div className="lbl">SkillRack Rank</div>
           </div>
         </div>
@@ -83,7 +78,11 @@ export function Podium({ top3, activeTab = 'leetcode', onSelectStudent, soundEna
 
     // Institutional Topper Views (College, Year, Dept)
     if (['college', 'year', 'department', 'dept_year', 'overall'].includes(activeTab)) {
-      const compScore = student.overallScore != null ? Number(student.overallScore) : (student.compositeScore ?? calculateCompositeScore(student));
+      const compScore = student.overallScore !== undefined
+        ? (student.overallScore != null ? Number(student.overallScore) : null)
+        : (student.compositeScore !== undefined
+          ? (student.compositeScore != null ? Number(student.compositeScore) : null)
+          : calculateCompositeScore(student));
       const lcSolved = student.leetcode?.solvedTotal ?? student.lcSolvedTotal ?? 0;
       const pgpPts = student.pgp?.points ?? student.pgpPoints ?? 0;
       const rankNum = student.rank ?? (isFirst ? 1 : (student === second ? 2 : 3));
@@ -92,12 +91,12 @@ export function Podium({ top3, activeTab = 'leetcode', onSelectStudent, soundEna
         <div className="podium-stats-grid">
           <div className="p-stat" style={isFirst ? { background: 'rgba(255, 184, 0, 0.15)' } : {}}>
             <div className="val" style={isFirst ? { color: '#D99B00', fontSize: '1.25rem' } : {}}>
-              ⭐ {Math.round(compScore).toLocaleString()}
+              {compScore != null ? `⭐ ${Math.round(compScore).toLocaleString()}` : 'Unscored'}
             </div>
             <div className="lbl">Composite Score</div>
           </div>
           <div className="p-stat" style={isFirst ? { background: 'rgba(0, 86, 179, 0.12)' } : {}}>
-            <div className="val" style={isFirst ? { color: 'var(--sece-navy-500)', fontSize: '1.15rem' } : {}}>
+            <div className="val" style={isFirst ? { color: 'var(--text-brand)', fontSize: '1.15rem' } : {}}>
               #{rankNum}
             </div>
             <div className="lbl">Topper Rank</div>
@@ -116,9 +115,8 @@ export function Podium({ top3, activeTab = 'leetcode', onSelectStudent, soundEna
 
     // LeetCode / Default
     const solved = student.leetcode?.solvedTotal ?? student.lcSolvedTotal ?? 0;
-    const rating = student.leetcode?.contestRating ?? student.lcContestRating ?? 1500;
-    const contests = student.leetcode?.contestAttended ?? student.lcContestsAttended ?? 0;
-    const rank = student.leetcode?.globalRank ?? student.lcGlobalRank ?? 'N/A';
+    const rating = student.leetcode?.contestRating ?? student.lcContestRating ?? null;
+    const rank = student.leetcode?.globalRank ?? student.lcGlobalRank ?? null;
 
     return (
       <div className="podium-stats-grid">
@@ -126,20 +124,16 @@ export function Podium({ top3, activeTab = 'leetcode', onSelectStudent, soundEna
           <div className="val" style={isFirst ? { color: '#D99B00', fontSize: '1.15rem' } : {}}>
             {solved}
           </div>
-          <div className="lbl">LeetCode Solved</div>
+          <div className="lbl">Problems Solved</div>
         </div>
         <div className="p-stat" style={isFirst ? { background: 'rgba(0, 86, 179, 0.12)' } : {}}>
-          <div className="val" style={isFirst ? { color: 'var(--sece-navy-500)', fontSize: '1.15rem' } : {}}>
-            {Math.round(Number(rating))}
+          <div className="val" style={isFirst ? { color: 'var(--text-brand)', fontSize: '1.15rem' } : {}}>
+            {rating != null ? Math.round(Number(rating)) : '—'}
           </div>
           <div className="lbl">Contest Rating</div>
         </div>
-        <div className="p-stat">
-          <div className="val">{contests}</div>
-          <div className="lbl">Contests</div>
-        </div>
-        <div className="p-stat">
-          <div className="val">{rank && rank < 900000 ? `#${Number(rank).toLocaleString()}` : 'N/A'}</div>
+        <div className="p-stat" style={{ gridColumn: 'span 2' }}>
+          <div className="val">{rank != null && Number(rank) > 0 ? `#${Number(rank).toLocaleString()}` : '—'}</div>
           <div className="lbl">Global Rank</div>
         </div>
       </div>

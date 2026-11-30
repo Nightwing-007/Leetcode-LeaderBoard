@@ -176,7 +176,7 @@ public class LeaderboardRowDto {
     public Long getCompositeScore() {
         if (compositeScore != null) return compositeScore;
         if (overallScore != null) return overallScore.longValue();
-        return 0L;
+        return null;
     }
 
     public void setCompositeScore(Long compositeScore) {

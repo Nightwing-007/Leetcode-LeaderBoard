@@ -68,14 +68,15 @@ public class ExcelImportService {
         }
 
         try {
-            String platform = detectPlatformForSheet(file.getOriginalFilename(), Map.of());
+            byte[] contents = file.getBytes();
+            String platform = resolvePlatform(safeFileName(file, 0), contents, null);
             return importWorkbook(
-                    file.getInputStream(),
+                    new ByteArrayInputStream(contents),
                     weekDate,
                     Set.of(),
                     true,
                     null,
-                    "Unknown".equalsIgnoreCase(platform) ? null : platform
+                    platform
             );
         } catch (IOException e) {
             log.error("Failed to read uploaded Excel file", e);
@@ -412,7 +413,7 @@ public class ExcelImportService {
 
             boolean success = failedRows.isEmpty();
             if (success) {
-                weekTrackingService.refreshCurrentPerformance();
+                weekTrackingService.refreshCurrentPerformance(seedContext == null);
             } else {
                 summaryMessage += " Import was rolled back because one or more rows failed validation.";
                 TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
@@ -430,6 +431,8 @@ public class ExcelImportService {
                     warnings
             );
 
+        } catch (IllegalArgumentException e) {
+            throw e;
         } catch (Exception e) {
             log.error("Failed to parse and ingest Excel file", e);
             throw new RuntimeException("Error processing Excel file: " + e.getMessage(), e);
