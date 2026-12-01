@@ -13,4 +13,7 @@ backend/.env
 frontend/.idea/
 .playwright-mcp/
 /Platform scores/
+**/env.txt
+AlgoLog.zip
+**/__MACOSX/
 

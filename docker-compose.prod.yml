@@ -1,0 +1,57 @@
+# Production/Sharing Docker Compose File
+# Usage: docker compose -f docker-compose.prod.yml up -d
+
+services:
+  backend:
+    platform: linux/amd64
+    image: dharanisham/algolog-backend:latest
+    ports:
+      - "8000:8000"
+    env_file:
+      - ./server/.env
+    environment:
+      - REDIS_USE_LOCAL=true
+      - REDIS_LOCAL_HOST=redis
+      - REDIS_LOCAL_PORT=6379
+      - DB_URI=mongodb://mongodb:27017/algolog
+    depends_on:
+      - redis
+      - mongodb
+    restart: always
+
+  redis:
+    platform: linux/amd64
+    image: redis:alpine
+    ports:
+      - "6379:6379"
+    restart: always
+
+  mongodb:
+    platform: linux/amd64
+    image: mongo:latest
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    restart: always
+
+  student-frontend:
+    platform: linux/amd64
+    image: dharanisham/algolog-student-frontend:latest
+    ports:
+      - "8080:80"
+    depends_on:
+      - backend
+    restart: always
+
+  admin-frontend:
+    platform: linux/amd64
+    image: dharanisham/algolog-admin-frontend:latest
+    ports:
+      - "8081:80"
+    depends_on:
+      - backend
+    restart: always
+
+volumes:
+  mongodb_data:
