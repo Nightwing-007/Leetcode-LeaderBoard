@@ -1,5 +1,6 @@
-import React, { useRef, useState } from 'react';
-import { X, UploadCloud, FileSpreadsheet, Download, CheckCircle, AlertCircle, RefreshCw, Trash2 } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import { X, UploadCloud, FileSpreadsheet, Download, CheckCircle, AlertCircle, AlertTriangle, RefreshCw, Trash2 } from 'lucide-react';
 import { detectPlatformFromExcelFile, generateLeetcodeTemplate } from '../utils/excelParser';
 import { uploadExcelBatchToBackend, clearAllDataFromBackend } from '../api/leaderboardApi';
 import { dbClearAll } from '../db/database';
@@ -24,10 +25,21 @@ export function ExcelUploaderModal({ isOpen, onClose, onUploadSuccess }) {
   const [loading, setLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+  const [duplicateNotice, setDuplicateNotice] = useState('');
   const [weekId, setWeekId] = useState(todayAsLocalDate);
   const [selectedFiles, setSelectedFiles] = useState([]);
   const [batchSummary, setBatchSummary] = useState(null);
   const fileSequence = useRef(0);
+  const fileInputRef = useRef(null);
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen]);
 
   if (!isOpen) return null;
 
@@ -41,6 +53,7 @@ export function ExcelUploaderModal({ isOpen, onClose, onUploadSuccess }) {
     if (!candidates.length) return;
 
     setSuccessMsg('');
+    setDuplicateNotice('');
     setBatchSummary(null);
     const additions = await Promise.all(candidates.map(async (file) => {
       let detectedPlatform = null;
@@ -65,6 +78,7 @@ export function ExcelUploaderModal({ isOpen, onClose, onUploadSuccess }) {
     setLoading(true);
     setErrorMsg('');
     setSuccessMsg('');
+    setDuplicateNotice('');
     setBatchSummary(null);
 
     try {
@@ -74,7 +88,22 @@ export function ExcelUploaderModal({ isOpen, onClose, onUploadSuccess }) {
         selectedFiles.map((item) => item.platformOverride)
       );
       setBatchSummary(result);
-      setSuccessMsg(`Imported ${result.totalFilesProcessed} file(s) for week ${result.weekId}.`);
+      setSelectedFiles([]);
+      if (fileInputRef.current) {
+        fileInputRef.current.value = '';
+      }
+      if (result.duplicateWeek || result.replacedExistingWeek) {
+        const replacedItems = Array.isArray(result.replacedPlatforms) && result.replacedPlatforms.length > 0
+          ? result.replacedPlatforms.join(', ')
+          : (Array.isArray(result.replacedFiles) && result.replacedFiles.length > 0
+            ? result.replacedFiles.join(', ')
+            : 'this platform');
+        setDuplicateNotice(
+          `Same week/file was already uploaded for week ${result.weekId} — existing data for ${replacedItems} was replaced and updated.`
+        );
+      } else {
+        setSuccessMsg(`Imported ${result.totalFilesProcessed} file(s) for week ${result.weekId}.`);
+      }
       await onUploadSuccess([], 'college');
     } catch (error) {
       setErrorMsg(error.message || 'Batch upload failed.');
@@ -89,6 +118,7 @@ export function ExcelUploaderModal({ isOpen, onClose, onUploadSuccess }) {
     setLoading(true);
     setErrorMsg('');
     setSuccessMsg('');
+    setDuplicateNotice('');
     try {
       await clearAllDataFromBackend();
       await dbClearAll();
@@ -105,6 +135,7 @@ export function ExcelUploaderModal({ isOpen, onClose, onUploadSuccess }) {
     setSelectedFiles((current) => current.filter((item) => item.id !== fileId));
     setBatchSummary(null);
     setSuccessMsg('');
+    setDuplicateNotice('');
   };
 
   const setFilePlatform = (fileId, platformOverride) => {
@@ -119,7 +150,7 @@ export function ExcelUploaderModal({ isOpen, onClose, onUploadSuccess }) {
     handleAddFiles(event.dataTransfer.files);
   };
 
-  return (
+  return createPortal(
     <div className="modal-backdrop" onClick={loading ? undefined : onClose}>
       <div className="modal-content" onClick={(event) => event.stopPropagation()} style={{ maxWidth: '760px' }}>
         <div className="modal-header premium-header" style={{ color: '#FFF' }}>
@@ -177,6 +208,7 @@ export function ExcelUploaderModal({ isOpen, onClose, onUploadSuccess }) {
             <p style={{ fontSize: '0.82rem', color: 'var(--text-muted)', margin: 0 }}>Excel workbooks (.xlsx, .xls)</p>
             <input
               id="excelFileInput"
+              ref={fileInputRef}
               type="file"
               multiple
               accept=".xlsx,.xls"
@@ -255,6 +287,13 @@ export function ExcelUploaderModal({ isOpen, onClose, onUploadSuccess }) {
             </div>
           )}
 
+          {duplicateNotice && (
+            <div role="status" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#B45309', fontWeight: 800, marginTop: '1rem', background: 'rgba(245,158,11,0.14)', border: '1px solid rgba(245,158,11,0.35)', padding: '0.75rem', borderRadius: '12px' }}>
+              <AlertTriangle size={20} style={{ flexShrink: 0 }} />
+              <span>{duplicateNotice}</span>
+            </div>
+          )}
+
           {successMsg && (
             <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', color: '#10B981', fontWeight: 800, marginTop: '1rem', background: 'rgba(16,185,129,0.1)', padding: '0.75rem', borderRadius: '12px' }}>
               <CheckCircle size={20} />
@@ -303,6 +342,7 @@ export function ExcelUploaderModal({ isOpen, onClose, onUploadSuccess }) {
           </div>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

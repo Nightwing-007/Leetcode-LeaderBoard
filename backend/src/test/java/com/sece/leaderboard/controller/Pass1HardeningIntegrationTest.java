@@ -99,8 +99,8 @@ class Pass1HardeningIntegrationTest {
 
         CodingPlatform leetCode = ensurePlatform("LeetCode", 30);
         CodingPlatform skillRack = ensurePlatform("SkillRack", 10);
-        ensurePlatform("Codeforces", 20);
-        ensurePlatform("AtCoder", 20);
+        CodingPlatform codeforces = ensurePlatform("Codeforces", 20);
+        CodingPlatform atCoder = ensurePlatform("AtCoder", 20);
         ensurePlatform("Digri", 20);
 
         seedBand(leetCode, "global_rank", "GTE", 1, 100);
@@ -121,6 +121,32 @@ class Pass1HardeningIntegrationTest {
         seedBand(skillRack, "points", "GTE", 1900, 40);
         seedBand(skillRack, "points", "GTE", 3500, 80);
         seedBand(skillRack, "points", "GTE", 7500, 100);
+
+        seedBand(codeforces, "global_rank", "LTE", 1000, 100);
+        seedBand(codeforces, "global_rank", "LTE", 5000, 85);
+        seedBand(codeforces, "global_rank", "LTE", 15000, 70);
+        seedBand(codeforces, "global_rank", "LTE", 40000, 50);
+        seedBand(codeforces, "global_rank", "LTE", 80000, 30);
+        seedBand(codeforces, "global_rank", "LTE", 150000, 10);
+        seedBand(codeforces, "contest_rating", "GTE", 600, 10);
+        seedBand(codeforces, "contest_rating", "GTE", 900, 30);
+        seedBand(codeforces, "contest_rating", "GTE", 1200, 50);
+        seedBand(codeforces, "contest_rating", "GTE", 1500, 70);
+        seedBand(codeforces, "contest_rating", "GTE", 1800, 85);
+        seedBand(codeforces, "contest_rating", "GTE", 2100, 100);
+
+        seedBand(atCoder, "global_rank", "LTE", 500, 100);
+        seedBand(atCoder, "global_rank", "LTE", 2500, 85);
+        seedBand(atCoder, "global_rank", "LTE", 8000, 70);
+        seedBand(atCoder, "global_rank", "LTE", 20000, 50);
+        seedBand(atCoder, "global_rank", "LTE", 45000, 30);
+        seedBand(atCoder, "global_rank", "LTE", 90000, 10);
+        seedBand(atCoder, "contest_rating", "GTE", 100, 10);
+        seedBand(atCoder, "contest_rating", "GTE", 400, 30);
+        seedBand(atCoder, "contest_rating", "GTE", 800, 50);
+        seedBand(atCoder, "contest_rating", "GTE", 1200, 70);
+        seedBand(atCoder, "contest_rating", "GTE", 1600, 85);
+        seedBand(atCoder, "contest_rating", "GTE", 2000, 100);
 
         applySchemaViews("/db/migration/V1__initial_schema.sql");
     }
@@ -223,7 +249,7 @@ class Pass1HardeningIntegrationTest {
                 .andExpect(jsonPath("$.totalElements").value(1))
                 .andExpect(jsonPath("$.content[0].rollNo").value("23CS001"));
 
-        // Department-year toppers preserves default Year 2 -> Year 3 -> Year 4 progression when sortBy is omitted
+        // Department-year toppers preserves default Year 4 -> Year 3 -> Year 2 descending progression when sortBy is omitted
         String deptYearDefault = mockMvc.perform(get("/api/v1/leaderboard/department-year-toppers")
                         .param("dept", "CSE")
                         .param("page", "0")
@@ -234,9 +260,23 @@ class Pass1HardeningIntegrationTest {
                 .getContentAsString();
         JsonNode defaultRows = objectMapper.readTree(deptYearDefault).path("content");
         assertEquals(6, defaultRows.size());
-        assertEquals(2, defaultRows.get(0).path("academicYear").asInt());
+        assertEquals(4, defaultRows.get(0).path("academicYear").asInt());
         assertEquals(3, defaultRows.get(1).path("academicYear").asInt());
-        assertEquals(4, defaultRows.get(2).path("academicYear").asInt());
+        assertEquals(2, defaultRows.get(2).path("academicYear").asInt());
+
+        // Year toppers also orders Year 4 -> Year 3 -> Year 2 descending
+        String yearDefault = mockMvc.perform(get("/api/v1/leaderboard/year-toppers")
+                        .param("page", "0")
+                        .param("size", "10"))
+                .andExpect(status().isOk())
+                .andReturn()
+                .getResponse()
+                .getContentAsString();
+        JsonNode yearRows = objectMapper.readTree(yearDefault).path("content");
+        assertEquals(6, yearRows.size());
+        assertEquals(4, yearRows.get(0).path("academicYear").asInt());
+        assertEquals(3, yearRows.get(1).path("academicYear").asInt());
+        assertEquals(2, yearRows.get(2).path("academicYear").asInt());
 
         // Department-year toppers sorts across all years when sortBy=score
         mockMvc.perform(get("/api/v1/leaderboard/department-year-toppers")
@@ -294,13 +334,173 @@ class Pass1HardeningIntegrationTest {
                 BigDecimal.class
         );
         assertNotNull(overallScore);
-        assertTrue(overallScore.compareTo(BigDecimal.valueOf(90)) >= 0);
+        assertEquals(0, overallScore.compareTo(new BigDecimal("88.24")));
 
         mockMvc.perform(get("/api/v1/students/24CS777"))
                 .andExpect(status().isOk())
+                .andExpect(jsonPath("$.platformMetrics.leetcode.normalizedScore").value(99.84))
+                .andExpect(jsonPath("$.platformMetrics.leetcode.assessmentScore").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.platformMetrics.skillrack.rating").value(7500))
+                .andExpect(jsonPath("$.platformMetrics.skillrack.contestRating").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.platformMetrics.skillrack.assessmentScore").value(org.hamcrest.Matchers.nullValue()))
                 .andExpect(jsonPath("$.platformMetrics.codeforces.globalRank").value(4200))
+                .andExpect(jsonPath("$.platformMetrics.codeforces.normalizedScore").value(88.0))
                 .andExpect(jsonPath("$.platformMetrics.atcoder.globalRank").value(8900))
+                .andExpect(jsonPath("$.platformMetrics.atcoder.normalizedScore").value(68.5))
                 .andExpect(jsonPath("$.platformMetrics.digri.assessmentScore").value(85));
+
+        mockMvc.perform(get("/api/v1/leaderboard/college-toppers")
+                        .param("page", "0")
+                        .param("size", "10"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content[0].codeforcesRating").value(1750))
+                .andExpect(jsonPath("$.content[0].codeforcesRank").value(4200))
+                .andExpect(jsonPath("$.content[0].atcoderRank").value(8900))
+                .andExpect(jsonPath("$.content[0].digriScore").value(85))
+                .andExpect(jsonPath("$.content[0].lcNormalizedScore").value(99.84));
+    }
+
+    @Test
+    void deptYearAndYearToppersPreferHigherAcademicYearOnExactRankTies() throws Exception {
+        TrackingWeek week = trackingWeekRepository.save(new TrackingWeek(LocalDate.parse("2026-10-09")));
+        CodingPlatform leetCode = codingPlatformRepository.findByPlatformNameIgnoreCase("LeetCode").orElseThrow();
+
+        seedStudentScore("25CS010", "Junior Tie", "CSE", 2, "A", "2025-2029", "Male", week, leetCode, "90.00", 5000L);
+        seedStudentScore("23CS010", "Senior Tie", "CSE", 4, "A", "2023-2027", "Male", week, leetCode, "90.00", 5000L);
+        seedStudentScore("24CS010", "Middle Tie", "CSE", 3, "A", "2024-2028", "Male", week, leetCode, "90.00", 5000L);
+
+        String deptYearJson = mockMvc.perform(get("/api/v1/leaderboard/department-year-toppers")
+                        .param("dept", "CSE")
+                        .param("page", "0")
+                        .param("size", "10"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode deptYearRows = objectMapper.readTree(deptYearJson).path("content");
+        assertEquals(List.of(4, 3, 2), List.of(
+                deptYearRows.get(0).path("academicYear").asInt(),
+                deptYearRows.get(1).path("academicYear").asInt(),
+                deptYearRows.get(2).path("academicYear").asInt()
+        ));
+
+        String yearJson = mockMvc.perform(get("/api/v1/leaderboard/year-toppers")
+                        .param("page", "0")
+                        .param("size", "10"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsString();
+        JsonNode yearRows = objectMapper.readTree(yearJson).path("content");
+        assertEquals(List.of(4, 3, 2), List.of(
+                yearRows.get(0).path("academicYear").asInt(),
+                yearRows.get(1).path("academicYear").asInt(),
+                yearRows.get(2).path("academicYear").asInt()
+        ));
+    }
+
+    @Test
+    void duplicateWeekUploadsReturnExplicitReplacedWeekFlags() throws Exception {
+        String token = loginAsAdmin();
+        MockMultipartFile singleFile = new MockMultipartFile(
+                "file",
+                "codeforces.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                workbook("Codeforces",
+                        new String[]{"Register No", "Name", "CF Handle", "Contest Rating", "Problems Solved", "Global Rank"},
+                        new Object[][]{{"24CS101", "Dup Tester", "cf-dup", 1500, 220, "#9,500"}})
+        );
+
+        mockMvc.perform(multipart("/api/v1/admin/upload")
+                        .file(singleFile)
+                        .param("weekId", "2026-10-09")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.duplicateWeek").value(false))
+                .andExpect(jsonPath("$.replacedExistingWeek").value(false));
+
+        mockMvc.perform(multipart("/api/v1/admin/upload")
+                        .file(singleFile)
+                        .param("weekId", "2026-10-09")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.duplicateWeek").value(true))
+                .andExpect(jsonPath("$.replacedExistingWeek").value(true))
+                .andExpect(jsonPath("$.replacedPlatforms[0]").value("Codeforces"));
+
+        MockMultipartFile batchFile = new MockMultipartFile(
+                "files",
+                "codeforces.xlsx",
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                workbook("Codeforces",
+                        new String[]{"Register No", "Name", "CF Handle", "Contest Rating", "Problems Solved", "Global Rank"},
+                        new Object[][]{{"24CS101", "Dup Tester", "cf-dup", 1600, 240, "#8,100"}})
+        );
+
+        mockMvc.perform(multipart("/api/v1/admin/upload/batch")
+                        .file(batchFile)
+                        .param("weekId", "2026-10-09")
+                        .header("Authorization", "Bearer " + token))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.duplicateWeek").value(true))
+                .andExpect(jsonPath("$.replacedExistingWeek").value(true))
+                .andExpect(jsonPath("$.replacedPlatforms[0]").value("Codeforces"))
+                .andExpect(jsonPath("$.replacedFiles[0]").value("codeforces.xlsx"));
+    }
+
+    @Test
+    void frontendEditPayloadDeserializesUpdatesScoreAndRejectsMalformedJsonWith400() throws Exception {
+        String token = loginAsAdmin();
+        trackingWeekRepository.save(new TrackingWeek(LocalDate.parse("2026-10-09")));
+
+        String frontendPayload = objectMapper.writeValueAsString(Map.ofEntries(
+                Map.entry("id", "24CS888"),
+                Map.entry("rollNo", "24CS888"),
+                Map.entry("name", "Frontend Payload Student"),
+                Map.entry("department", "CSE"),
+                Map.entry("gender", "Female"),
+                Map.entry("batch", "2024\u20132028"),
+                Map.entry("academicYear", "3"),
+                Map.entry("section", "A"),
+                Map.entry("leetcodeId", "lc_frontend"),
+                Map.entry("contestRating", 1950),
+                Map.entry("globalRank", 1),
+                Map.entry("solvedTotal", 800),
+                Map.entry("points", 7500),
+                Map.entry("programsSolved", 310),
+                Map.entry("aptitudeScore", 92),
+                Map.entry("skillrackRank", 1),
+                Map.entry("codeforcesId", "cf_frontend"),
+                Map.entry("codeforcesRating", 1620),
+                Map.entry("codeforcesSolved", 210),
+                Map.entry("codeforcesRank", 5500),
+                Map.entry("digriId", "dg_frontend"),
+                Map.entry("digriScore", 90),
+                Map.entry("leetcode", Map.of("leetcodeId", "lc_frontend", "contestRating", 1950)),
+                Map.entry("pgp", Map.of("points", 7500, "programsSolved", 310))
+        ));
+
+        mockMvc.perform(post("/api/v1/admin/students")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(frontendPayload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.success").value(true));
+
+        mockMvc.perform(get("/api/v1/students/24CS888"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.batch").value("2024-2028"))
+                .andExpect(jsonPath("$.academicYear").value(3))
+                .andExpect(jsonPath("$.overallScore").value(93.56))
+                .andExpect(jsonPath("$.collegeRank").value(1))
+                .andExpect(jsonPath("$.platformMetrics.skillrack.rating").value(7500))
+                .andExpect(jsonPath("$.platformMetrics.skillrack.assessmentScore").value(org.hamcrest.Matchers.nullValue()))
+                .andExpect(jsonPath("$.platformMetrics.codeforces.normalizedScore").value(84.25))
+                .andExpect(jsonPath("$.platformMetrics.leetcode.normalizedScore").value(100.0));
+
+        // Malformed numeric field must return 400 Bad Request, never 500
+        mockMvc.perform(post("/api/v1/admin/students")
+                        .header("Authorization", "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"rollNo\":\"24CS888\",\"name\":\"Bad\",\"department\":\"CSE\",\"contestRating\":\"not-a-number\"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.status").value(400));
     }
 
     @Test

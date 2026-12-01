@@ -28,7 +28,7 @@ import {
 function defaultSortForTab(tab) {
   if (tab === 'pgp') return 'pgp_rank';
   if (tab === 'leetcode') return 'global_rank';
-  if (tab === 'weekly') return 'weekly_rank';
+  if (tab === 'weekly') return 'weekly_score';
   return 'rank';
 }
 

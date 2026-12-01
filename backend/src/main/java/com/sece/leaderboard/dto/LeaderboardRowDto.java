@@ -48,6 +48,27 @@ public class LeaderboardRowDto {
     private Integer weeklyMcqScore;
     private String weeklyTestName;
 
+    // Codeforces Fields
+    private String codeforcesId;
+    private BigDecimal codeforcesRating;
+    private Integer codeforcesSolved;
+    private Long codeforcesRank;
+
+    // AtCoder Fields
+    private String atcoderId;
+    private BigDecimal atcoderRating;
+    private Integer atcoderSolved;
+    private Long atcoderRank;
+
+    // Digri Fields
+    private String digriId;
+    private BigDecimal digriScore;
+    private Integer digriSolved;
+
+    // Active-week normalized scores (0-100)
+    private BigDecimal lcNormalizedScore;
+    private BigDecimal srNormalizedScore;
+
     // Composite Score (Backwards compatible alias for overallScore)
     private Long compositeScore;
 
@@ -172,6 +193,45 @@ public class LeaderboardRowDto {
 
     public String getWeeklyTestName() { return weeklyTestName; }
     public void setWeeklyTestName(String weeklyTestName) { this.weeklyTestName = weeklyTestName; }
+
+    public String getCodeforcesId() { return codeforcesId; }
+    public void setCodeforcesId(String codeforcesId) { this.codeforcesId = codeforcesId; }
+
+    public BigDecimal getCodeforcesRating() { return codeforcesRating; }
+    public void setCodeforcesRating(BigDecimal codeforcesRating) { this.codeforcesRating = codeforcesRating; }
+
+    public Integer getCodeforcesSolved() { return codeforcesSolved; }
+    public void setCodeforcesSolved(Integer codeforcesSolved) { this.codeforcesSolved = codeforcesSolved; }
+
+    public Long getCodeforcesRank() { return codeforcesRank; }
+    public void setCodeforcesRank(Long codeforcesRank) { this.codeforcesRank = codeforcesRank; }
+
+    public String getAtcoderId() { return atcoderId; }
+    public void setAtcoderId(String atcoderId) { this.atcoderId = atcoderId; }
+
+    public BigDecimal getAtcoderRating() { return atcoderRating; }
+    public void setAtcoderRating(BigDecimal atcoderRating) { this.atcoderRating = atcoderRating; }
+
+    public Integer getAtcoderSolved() { return atcoderSolved; }
+    public void setAtcoderSolved(Integer atcoderSolved) { this.atcoderSolved = atcoderSolved; }
+
+    public Long getAtcoderRank() { return atcoderRank; }
+    public void setAtcoderRank(Long atcoderRank) { this.atcoderRank = atcoderRank; }
+
+    public String getDigriId() { return digriId; }
+    public void setDigriId(String digriId) { this.digriId = digriId; }
+
+    public BigDecimal getDigriScore() { return digriScore; }
+    public void setDigriScore(BigDecimal digriScore) { this.digriScore = digriScore; }
+
+    public Integer getDigriSolved() { return digriSolved; }
+    public void setDigriSolved(Integer digriSolved) { this.digriSolved = digriSolved; }
+
+    public BigDecimal getLcNormalizedScore() { return lcNormalizedScore; }
+    public void setLcNormalizedScore(BigDecimal lcNormalizedScore) { this.lcNormalizedScore = lcNormalizedScore; }
+
+    public BigDecimal getSrNormalizedScore() { return srNormalizedScore; }
+    public void setSrNormalizedScore(BigDecimal srNormalizedScore) { this.srNormalizedScore = srNormalizedScore; }
 
     public Long getCompositeScore() {
         if (compositeScore != null) return compositeScore;

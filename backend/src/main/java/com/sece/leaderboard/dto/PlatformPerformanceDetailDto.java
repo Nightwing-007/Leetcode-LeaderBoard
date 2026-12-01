@@ -16,6 +16,7 @@ public class PlatformPerformanceDetailDto {
     private Long globalRank;
     private Long assessmentRank;
     private BigDecimal contestRating;
+    private BigDecimal normalizedScore;
     private ZonedDateTime updatedAt;
 
     public PlatformPerformanceDetailDto() {}
@@ -23,6 +24,14 @@ public class PlatformPerformanceDetailDto {
     public PlatformPerformanceDetailDto(Integer platformId, String platformName, String platformUsername,
                                         Integer problemsSolved, BigDecimal rating, BigDecimal assessmentScore,
                                         Long globalRank, Long assessmentRank, BigDecimal contestRating, ZonedDateTime updatedAt) {
+        this(platformId, platformName, platformUsername, problemsSolved, rating, assessmentScore,
+                globalRank, assessmentRank, contestRating, null, updatedAt);
+    }
+
+    public PlatformPerformanceDetailDto(Integer platformId, String platformName, String platformUsername,
+                                        Integer problemsSolved, BigDecimal rating, BigDecimal assessmentScore,
+                                        Long globalRank, Long assessmentRank, BigDecimal contestRating,
+                                        BigDecimal normalizedScore, ZonedDateTime updatedAt) {
         this.platformId = platformId;
         this.platformName = platformName;
         this.platformUsername = platformUsername;
@@ -32,6 +41,7 @@ public class PlatformPerformanceDetailDto {
         this.globalRank = globalRank;
         this.assessmentRank = assessmentRank;
         this.contestRating = contestRating;
+        this.normalizedScore = normalizedScore;
         this.updatedAt = updatedAt;
     }
 
@@ -105,6 +115,14 @@ public class PlatformPerformanceDetailDto {
 
     public void setContestRating(BigDecimal contestRating) {
         this.contestRating = contestRating;
+    }
+
+    public BigDecimal getNormalizedScore() {
+        return normalizedScore;
+    }
+
+    public void setNormalizedScore(BigDecimal normalizedScore) {
+        this.normalizedScore = normalizedScore;
     }
 
     public ZonedDateTime getUpdatedAt() {

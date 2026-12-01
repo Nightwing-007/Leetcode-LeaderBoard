@@ -73,9 +73,7 @@ class StudentSeed:
     batch: str
     sheet_name: str
     gender: str
-    tier: float  # 0.05 (Starter) .. 0.98 (Elite)
-    lc_rank_missing: bool
-    sr_rank_missing: bool
+    tier: float  # 0.08 (Starter) .. 0.98 (Elite)
 
 
 def build_students() -> list[StudentSeed]:
@@ -117,8 +115,6 @@ def build_students() -> list[StudentSeed]:
                         sheet_name=sheet_name,
                         gender=gender,
                         tier=tier,
-                        lc_rank_missing=(seq % 17 == 0),
-                        sr_rank_missing=(seq % 19 == 0),
                     )
                 )
     return students
@@ -168,17 +164,11 @@ def write_leetcode_workbook(path: Path, students: list[StudentSeed], week_idx: i
             hard = max(0, solved - easy - medium)
 
             handle = f"{st.name.split()[0].lower()}_{st.roll_no.lower()}"
-            if st.lc_rank_missing:
-                rating = "NA"
-                contests = 0
-                global_rank = "NA"
-                top_pct = "NA"
-            else:
-                rating = int(1250 + st.tier * 920 + week_idx * 8)
-                contests = int(2 + st.tier * 34 + week_idx)
-                base_rank = int((1.0 - st.tier) * 1_150_000 + 4_500)
-                global_rank = max(1200, base_rank - week_idx * rng.randint(1500, 6000))
-                top_pct = round(min(99.5, max(0.3, (global_rank / 900_000) * 100)), 2)
+            rating = int(1250 + st.tier * 920 + week_idx * 8)
+            contests = int(2 + st.tier * 34 + week_idx)
+            base_rank = int((1.0 - st.tier) * 1_150_000 + 4_500)
+            global_rank = max(1200, base_rank - week_idx * rng.randint(1500, 6000))
+            top_pct = round(min(99.5, max(0.3, (global_rank / 900_000) * 100)), 2)
 
             ws.append([
                 idx, st.roll_no, st.name, st.department, st.section, st.batch, st.gender,
@@ -203,7 +193,7 @@ def write_pgp_workbook(path: Path, students: list[StudentSeed], week_idx: int, w
     headers = [
         "S.NO", "ROLL NO", "NAME", "DEPARTMENT", "SECTION", "Batch", "Year", "Gender",
         "Programs Solved", "Code Tests", "Code Tracks", "Code Tutor", "DC", "DT",
-        "Aptitude Score", "Points", "SkillRack Rank",
+        "Points", "SkillRack Rank",
     ]
     ws.append(headers)
     style_header(ws, 2, len(headers))
@@ -215,13 +205,12 @@ def write_pgp_workbook(path: Path, students: list[StudentSeed], week_idx: int, w
         code_tutor = max(0, programs - code_tests - code_tracks)
         dc = int(st.tier * 45) + week_idx * 2
         dt = int(st.tier * 35) + week_idx
-        aptitude = int(200 + st.tier * 820 + week_idx * 10)
         points = max(180, int(450 + st.tier * 6400 + week_idx * rng.randint(45, 110)))
-        sr_rank = 0 if st.sr_rank_missing else max(650, int((1.0 - st.tier) * 210_000 + 1200) - week_idx * 1400)
+        sr_rank = max(650, int((1.0 - st.tier) * 210_000 + 1200) - week_idx * 1400)
 
         ws.append([
             idx, st.roll_no, st.name, st.department, st.section, st.batch, st.academic_year, st.gender,
-            programs, code_tests, code_tracks, code_tutor, dc, dt, aptitude, points, sr_rank,
+            programs, code_tests, code_tracks, code_tutor, dc, dt, points, sr_rank,
         ])
     auto_fit(ws)
     wb.save(path)
@@ -245,7 +234,7 @@ def write_codeforces_workbook(path: Path, students: list[StudentSeed], week_idx:
         global_rank = max(1500, int((1.0 - st.tier) * 140_000 + 2500) - week_idx * 900)
         ws.append([
             idx, st.roll_no, st.name, st.department, st.section, st.batch, st.academic_year, st.gender,
-            handle, solved, rating, f"#{global_rank:,}",
+            handle, solved, rating, global_rank,
         ])
     auto_fit(ws)
     wb.save(path)

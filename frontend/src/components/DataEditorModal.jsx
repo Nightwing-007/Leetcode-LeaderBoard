@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { X, Save, Plus, Edit3, Award, Code, Zap, Globe, Cpu } from 'lucide-react';
 import { COLLEGE_DEPARTMENTS, COLLEGE_BATCHES, ACADEMIC_YEARS, COLLEGE_SECTIONS } from '../data/sampleData';
 import { fetchStudentDetail } from '../api/leaderboardApi';
@@ -17,7 +18,6 @@ const EMPTY_FORM = {
   solvedTotal: '',
   points: '',
   programsSolved: '',
-  aptitudeScore: '',
   skillrackRank: '',
   atcoderId: '',
   atcoderRating: '',
@@ -77,7 +77,6 @@ function mapStudentToForm(student) {
     solvedTotal: toInputValue(lc?.problemsSolved ?? student.leetcode?.solvedTotal ?? student.lcSolvedTotal),
     points: toInputValue(sr?.rating ?? student.pgp?.points ?? student.pgpPoints),
     programsSolved: toInputValue(sr?.problemsSolved ?? student.pgp?.programsSolved ?? student.pgpProgramsSolved),
-    aptitudeScore: toInputValue(sr?.assessmentScore ?? student.pgp?.aptitudeScore ?? student.pgpAptitudeScore),
     skillrackRank: toInputValue(sr?.globalRank ?? student.srGlobalRank ?? student.pgp?.skillrackRank ?? student.pgpSkillrackRank),
     atcoderId: ac?.platformUsername || student.atcoderId || student.atcoderUsername || '',
     atcoderRating: toInputValue(ac?.contestRating ?? ac?.rating ?? student.atcoderRating),
@@ -98,6 +97,15 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
   const [formData, setFormData] = useState(EMPTY_FORM);
   const [saving, setSaving] = useState(false);
   const [saveError, setSaveError] = useState('');
+
+  useEffect(() => {
+    if (!isOpen) return undefined;
+    const previousOverflow = document.body.style.overflow;
+    document.body.style.overflow = 'hidden';
+    return () => {
+      document.body.style.overflow = previousOverflow;
+    };
+  }, [isOpen]);
 
   useEffect(() => {
     setSaveError('');
@@ -144,7 +152,6 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
     const solvedTotal = toOptionalNumber(formData.solvedTotal);
     const points = toOptionalNumber(formData.points);
     const programsSolved = toOptionalNumber(formData.programsSolved);
-    const aptitudeScore = toOptionalNumber(formData.aptitudeScore);
     const skillrackRank = toOptionalNumber(formData.skillrackRank);
     const atcoderRating = toOptionalNumber(formData.atcoderRating);
     const atcoderSolved = toOptionalNumber(formData.atcoderSolved);
@@ -155,14 +162,18 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
     const digriScore = toOptionalNumber(formData.digriScore);
     const digriSolved = toOptionalNumber(formData.digriSolved);
 
+    const numericId = studentToEdit?.id != null && Number.isFinite(Number(studentToEdit.id))
+      ? Number(studentToEdit.id)
+      : null;
+
     const studentRecord = {
-      id: formData.rollNo.toUpperCase().trim(),
+      id: numericId,
       rollNo: formData.rollNo.toUpperCase().trim(),
       name: formData.name.trim(),
       department: formData.department,
       gender: formData.gender,
-      batch: formData.batch,
-      academicYear: Number(formData.academicYear),
+      batch: String(formData.batch || '2024-2028').replace(/[–—]/g, '-').trim(),
+      academicYear: Number(formData.academicYear) || 3,
       section: formData.section.toUpperCase().trim(),
       leetcodeId: formData.leetcodeId.trim() || null,
       contestRating,
@@ -170,7 +181,6 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
       solvedTotal,
       points,
       programsSolved,
-      aptitudeScore,
       skillrackRank,
       atcoderId: formData.atcoderId.trim() || null,
       atcoderRating,
@@ -192,7 +202,6 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
       pgp: {
         points,
         programsSolved,
-        aptitudeScore,
         skillrackRank
       }
     };
@@ -216,7 +225,7 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
     color: 'var(--text-main)'
   };
 
-  return (
+  return createPortal(
     <div className="modal-backdrop" onClick={onClose}>
       <div className="modal-content" onClick={(e) => e.stopPropagation()} style={{ maxWidth: '680px', maxHeight: '92vh', overflowY: 'auto' }}>
         <div className="modal-header premium-header" style={{ color: '#FFF' }}>
@@ -419,7 +428,7 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
           {/* Tab 2: SkillRack / PGP */}
           {activePlatformTab === 'skillrack' && (
             <div style={{ background: 'var(--bg-primary)', padding: '1rem', borderRadius: '8px', border: '1px solid var(--border-color)', marginBottom: '1rem' }}>
-              <div className="editor-metrics-grid-4">
+              <div className="editor-metrics-grid-3">
                 <div>
                   <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>SkillRack Points</span>
                   <input type="number" style={inputStyle} value={formData.points} onChange={(e) => setFormData({ ...formData, points: e.target.value })} placeholder="e.g. 3000" />
@@ -431,10 +440,6 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
                 <div>
                   <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>SkillRack Rank</span>
                   <input type="number" style={inputStyle} value={formData.skillrackRank} onChange={(e) => setFormData({ ...formData, skillrackRank: e.target.value })} placeholder="e.g. 25000" />
-                </div>
-                <div>
-                  <span style={{ fontSize: '0.7rem', fontWeight: 700, color: 'var(--text-muted)' }}>Aptitude Score</span>
-                  <input type="number" style={inputStyle} value={formData.aptitudeScore} onChange={(e) => setFormData({ ...formData, aptitudeScore: e.target.value })} placeholder="e.g. 85" />
                 </div>
               </div>
             </div>
@@ -520,6 +525,7 @@ export function DataEditorModal({ isOpen, onClose, onSave, studentToEdit }) {
           </div>
         </form>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }

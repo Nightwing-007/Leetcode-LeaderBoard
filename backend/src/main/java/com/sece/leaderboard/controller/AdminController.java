@@ -123,19 +123,22 @@ public class AdminController {
     @PostMapping("/students")
     public ResponseEntity<Map<String, Object>> saveOrUpdateStudent(@Valid @RequestBody StudentSaveRequest request) {
         String regNo = request.getRollNo().trim().toUpperCase();
-        Integer inferredYear = AcademicCohortUtils.inferAcademicYearFromBatch(request.getBatch());
+        String normalizedBatch = request.getBatch() != null
+                ? request.getBatch().replace('\u2013', '-').replace('\u2014', '-').trim()
+                : null;
+        Integer inferredYear = AcademicCohortUtils.inferAcademicYearFromBatch(normalizedBatch);
         int academicYear = (request.getAcademicYear() != null && request.getAcademicYear() >= 1 && request.getAcademicYear() <= 4)
                 ? request.getAcademicYear()
                 : (inferredYear != null ? inferredYear : 3);
 
         Student student = studentRepository.findByRegisterNumberIgnoreCase(regNo)
                 .orElse(new Student(regNo, request.getName().trim(), academicYear, request.getDepartment().trim(),
-                        request.getSection(), request.getBatch(), request.getGender()));
+                        request.getSection(), normalizedBatch, request.getGender()));
 
         student.setName(request.getName().trim());
         student.setDepartment(request.getDepartment().trim());
-        if (request.getBatch() != null && !request.getBatch().isBlank()) {
-            student.setBatch(request.getBatch().trim());
+        if (normalizedBatch != null && !normalizedBatch.isBlank()) {
+            student.setBatch(normalizedBatch);
         }
         if (request.getSection() != null) {
             student.setSection(request.getSection().trim());
@@ -171,13 +174,12 @@ public class AdminController {
         }
 
         // Update SkillRack platform performance & weekly CT row if provided
-        if (request.getProgramsSolved() != null || request.getPoints() != null
-                || request.getSkillrackRank() != null || request.getAptitudeScore() != null) {
+        if (request.getProgramsSolved() != null || request.getPoints() != null || request.getSkillrackRank() != null) {
             CodingPlatform srPlatform = getOrCreatePlatform("SkillRack", 10.00);
             PlatformPerformance srPerf = getOrCreatePerformance(student, srPlatform);
             if (request.getProgramsSolved() != null) srPerf.setProblemsSolved(request.getProgramsSolved());
             if (request.getPoints() != null) srPerf.setRating(BigDecimal.valueOf(request.getPoints()));
-            if (request.getAptitudeScore() != null) srPerf.setAssessmentScore(BigDecimal.valueOf(request.getAptitudeScore()));
+            srPerf.setAssessmentScore(null);
             if (request.getSkillrackRank() != null) {
                 srPerf.setGlobalRank(request.getSkillrackRank() > 0 ? request.getSkillrackRank() : null);
             }

@@ -95,8 +95,8 @@ class RollingCtImportTest {
 
         CodingPlatform leetCode = platform("LeetCode", 30);
         CodingPlatform skillRack = platform("SkillRack", 10);
-        platform("Codeforces", 20);
-        platform("AtCoder", 20);
+        CodingPlatform codeforces = platform("Codeforces", 20);
+        CodingPlatform atCoder = platform("AtCoder", 20);
         platform("Digri", 20);
         seedBand(leetCode, "global_rank", "GTE", 1, 100);
         seedBand(leetCode, "global_rank", "GTE", 125000, 80);
@@ -122,6 +122,32 @@ class RollingCtImportTest {
         seedBand(skillRack, "points", "GTE", 2700, 60);
         seedBand(skillRack, "points", "GTE", 3500, 80);
         seedBand(skillRack, "points", "GTE", 7500, 100);
+
+        seedBand(codeforces, "global_rank", "LTE", 1000, 100);
+        seedBand(codeforces, "global_rank", "LTE", 5000, 85);
+        seedBand(codeforces, "global_rank", "LTE", 15000, 70);
+        seedBand(codeforces, "global_rank", "LTE", 40000, 50);
+        seedBand(codeforces, "global_rank", "LTE", 80000, 30);
+        seedBand(codeforces, "global_rank", "LTE", 150000, 10);
+        seedBand(codeforces, "contest_rating", "GTE", 600, 10);
+        seedBand(codeforces, "contest_rating", "GTE", 900, 30);
+        seedBand(codeforces, "contest_rating", "GTE", 1200, 50);
+        seedBand(codeforces, "contest_rating", "GTE", 1500, 70);
+        seedBand(codeforces, "contest_rating", "GTE", 1800, 85);
+        seedBand(codeforces, "contest_rating", "GTE", 2100, 100);
+
+        seedBand(atCoder, "global_rank", "LTE", 500, 100);
+        seedBand(atCoder, "global_rank", "LTE", 2500, 85);
+        seedBand(atCoder, "global_rank", "LTE", 8000, 70);
+        seedBand(atCoder, "global_rank", "LTE", 20000, 50);
+        seedBand(atCoder, "global_rank", "LTE", 45000, 30);
+        seedBand(atCoder, "global_rank", "LTE", 90000, 10);
+        seedBand(atCoder, "contest_rating", "GTE", 100, 10);
+        seedBand(atCoder, "contest_rating", "GTE", 400, 30);
+        seedBand(atCoder, "contest_rating", "GTE", 800, 50);
+        seedBand(atCoder, "contest_rating", "GTE", 1200, 70);
+        seedBand(atCoder, "contest_rating", "GTE", 1600, 85);
+        seedBand(atCoder, "contest_rating", "GTE", 2000, 100);
     }
 
     @Test
@@ -485,6 +511,67 @@ class RollingCtImportTest {
         assertWeeklyScore("24CS106", "SkillRack", week, "100.00");
         assertWeeklyScore("24CS107", "SkillRack", week, "70.00");
         assertWeeklyScore("24CS108", "SkillRack", week, "10.00");
+    }
+
+    @Test
+    void codeforcesAndAtcoderNormalizeRankPrimaryRatingFallbackAndFivePlatformComposite() throws Exception {
+        LocalDate week = LocalDate.parse("2026-10-09");
+        byte[] cfWorkbook = workbookWithRows("Codeforces",
+                new String[]{"Register No", "Name", "Handle", "Problems Solved", "Contest Rating", "Global Rank"},
+                new Object[][]{
+                        {"24CS501", "CF Rank Primary", "cf-501", 300, 1200, 3000},
+                        {"24CS502", "CF Rating Fallback", "cf-502", 180, 1650, null},
+                        {"24CS503", "CF Zero Rank Fallback", "cf-503", 120, 1500, 0},
+                        {"24CS504", "CF Dash Unscored", "cf-504", 20, 0, "-"}
+                });
+        byte[] acWorkbook = workbookWithRows("AtCoder",
+                new String[]{"Register No", "Name", "AtCoder ID", "Problems Solved", "Contest Rating", "Global Rank"},
+                new Object[][]{
+                        {"24CS501", "AC Rank Primary", "ac-501", 210, 900, 1500},
+                        {"24CS502", "AC Rating Fallback", "ac-502", 140, 1000, "N/A"},
+                        {"24CS503", "AC Exact Rating", "ac-503", 100, 1200, 0},
+                        {"24CS504", "AC Unscored", "ac-504", 10, null, null}
+                });
+        byte[] lcWorkbook = workbook("LeetCode",
+                new String[]{"Register No", "Name", "Global Rank", "ALL"},
+                new Object[]{"24CS501", "CF Rank Primary", 1, 500});
+        byte[] srWorkbook = workbook("PGP Report",
+                new String[]{"Register No", "Name", "Programs Solved", "Points", "Aptitude Score", "SkillRack Rank"},
+                new Object[]{"24CS501", "CF Rank Primary", 250, 7500, 95, 1000});
+        byte[] digriWorkbook = workbook("Digri assessments",
+                new String[]{"Register No", "Name", "Assessment 1"},
+                new Object[]{"24CS501", "CF Rank Primary", 80});
+
+        assertTrue(importWorkbook(lcWorkbook, week).isSuccess());
+        assertTrue(importWorkbook(srWorkbook, week).isSuccess());
+        assertTrue(importWorkbook(cfWorkbook, week).isSuccess());
+        assertTrue(importWorkbook(acWorkbook, week).isSuccess());
+        assertTrue(importWorkbook(digriWorkbook, week).isSuccess());
+
+        assertWeeklyScore("24CS501", "Codeforces", week, "92.50");
+        assertWeeklyScore("24CS502", "Codeforces", week, "77.50");
+        assertWeeklyScore("24CS503", "Codeforces", week, "70.00");
+        assertNull(weeklyScore("24CS504", "Codeforces", week));
+
+        assertWeeklyScore("24CS501", "AtCoder", week, "92.50");
+        assertWeeklyScore("24CS502", "AtCoder", week, "60.00");
+        assertWeeklyScore("24CS503", "AtCoder", week, "70.00");
+        assertNull(weeklyScore("24CS504", "AtCoder", week));
+
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM weekly_platform_performance w JOIN coding_platforms cp ON cp.id = w.platform_id "
+                        + "WHERE UPPER(cp.platform_name) = 'SKILLRACK' AND w.assessment_score IS NOT NULL",
+                Integer.class
+        ));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM platform_performance p JOIN coding_platforms cp ON cp.id = p.platform_id "
+                        + "WHERE UPPER(cp.platform_name) = 'SKILLRACK' AND p.assessment_score IS NOT NULL",
+                Integer.class
+        ));
+
+        createScoringView();
+        // (100*30 + 99*10 + 92.50*20 + 92.50*20 + 80*20) / 100 = (3000 + 990 + 1850 + 1850 + 1600) / 100 = 92.90
+        assertScoreAndCategory("24CS501", "92.90", "Elite");
     }
 
     @Test
@@ -1063,7 +1150,7 @@ class RollingCtImportTest {
                 "SELECT w.contest_rating FROM weekly_platform_performance w " + weeklyIdentity,
                 BigDecimal.class, weeklyArgs
         ));
-        assertEquals(0, jdbcTemplate.queryForObject(
+        assertEquals(1, jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM weekly_platform_performance w " + weeklyIdentity
                         + "AND w.normalized_score IS NOT NULL",
                 Integer.class, weeklyArgs

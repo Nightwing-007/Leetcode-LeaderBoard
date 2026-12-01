@@ -87,6 +87,16 @@ public class WeekTrackingService {
                 && trackingWeekRepository.countByActiveTrue() >= 5;
     }
 
+    @Transactional(readOnly = true)
+    public boolean hasExistingWeekPlatformData(LocalDate weekDate, Integer platformId) {
+        if (weekDate == null || platformId == null) {
+            return false;
+        }
+        String weekId = weekDate.toString();
+        return weeklyPerformanceRepository.existsByTrackingWeekWeekIdAndPlatformId(weekId, platformId)
+                || assessmentRepository.existsByTrackingWeekWeekIdAndPlatformId(weekId, platformId);
+    }
+
     @Transactional
     public void replaceWeekData(TrackingWeek week, Collection<Integer> platformIds) {
         if (platformIds == null || platformIds.isEmpty()) {
@@ -263,6 +273,21 @@ public class WeekTrackingService {
                 metricValue = performance.getRating();
             } else {
                 return null;
+            }
+        } else if (platformName.equals("CODEFORCES") || platformName.equals("ATCODER")) {
+            if (performance.getGlobalRank() != null && performance.getGlobalRank() > 0) {
+                metricKey = "global_rank";
+                metricValue = BigDecimal.valueOf(performance.getGlobalRank());
+            } else {
+                BigDecimal rating = performance.getContestRating() != null && performance.getContestRating().compareTo(ZERO) > 0
+                        ? performance.getContestRating()
+                        : performance.getRating();
+                if (rating != null && rating.compareTo(ZERO) > 0) {
+                    metricKey = "contest_rating";
+                    metricValue = rating;
+                } else {
+                    return null;
+                }
             }
         } else {
             return null;

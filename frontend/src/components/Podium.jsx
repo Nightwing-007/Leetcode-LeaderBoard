@@ -1,7 +1,10 @@
 import React from 'react';
 import { Crown, Trophy, Sparkles } from 'lucide-react';
 import confetti from 'canvas-confetti';
-import { calculateCompositeScore } from '../data/sampleData';
+
+const formatRank = (rank) => (
+  rank != null && Number(rank) > 0 ? `#${Number(rank).toLocaleString()}` : '—'
+);
 
 export function Podium({ top3, activeTab = 'leetcode', onSelectStudent }) {
   if (!top3 || top3.length < 3) return null;
@@ -76,38 +79,34 @@ export function Podium({ top3, activeTab = 'leetcode', onSelectStudent }) {
       );
     }
 
-    // Institutional Topper Views (College, Year, Dept)
+    // Institutional Topper Views (College, Year, Dept, Dept + Year)
     if (['college', 'year', 'department', 'dept_year', 'overall'].includes(activeTab)) {
-      const compScore = student.overallScore !== undefined
-        ? (student.overallScore != null ? Number(student.overallScore) : null)
-        : (student.compositeScore !== undefined
-          ? (student.compositeScore != null ? Number(student.compositeScore) : null)
-          : calculateCompositeScore(student));
-      const lcSolved = student.leetcode?.solvedTotal ?? student.lcSolvedTotal ?? 0;
-      const pgpPts = student.pgp?.points ?? student.pgpPoints ?? 0;
-      const rankNum = student.rank ?? (isFirst ? 1 : (student === second ? 2 : 3));
+      const lcRank = student.leetcode?.globalRank ?? student.lcGlobalRank ?? null;
+      const srRank = student.srGlobalRank ?? student.pgpSkillrackRank ?? student.pgp?.skillrackRank ?? null;
+      const cfRank = student.codeforcesRank ?? student.codeforces?.globalRank ?? null;
+      const acRank = student.atcoderRank ?? student.atcoder?.globalRank ?? null;
 
       return (
         <div className="podium-stats-grid">
           <div className="p-stat" style={isFirst ? { background: 'rgba(255, 184, 0, 0.15)' } : {}}>
-            <div className="val" style={isFirst ? { color: '#D99B00', fontSize: '1.25rem' } : {}}>
-              {compScore != null ? `⭐ ${Math.round(compScore).toLocaleString()}` : 'Unscored'}
+            <div className="val" style={isFirst ? { color: '#D99B00', fontSize: '1.15rem' } : {}}>
+              {formatRank(lcRank)}
             </div>
-            <div className="lbl">Composite Score</div>
+            <div className="lbl">LeetCode Ranking</div>
           </div>
           <div className="p-stat" style={isFirst ? { background: 'rgba(0, 86, 179, 0.12)' } : {}}>
             <div className="val" style={isFirst ? { color: 'var(--text-brand)', fontSize: '1.15rem' } : {}}>
-              #{rankNum}
+              {formatRank(srRank)}
             </div>
-            <div className="lbl">Topper Rank</div>
+            <div className="lbl">SkillRack Ranking</div>
           </div>
           <div className="p-stat">
-            <div className="val">{lcSolved} LC</div>
-            <div className="lbl">LeetCode Solved</div>
+            <div className="val">{formatRank(cfRank)}</div>
+            <div className="lbl">Codeforces Ranking</div>
           </div>
           <div className="p-stat">
-            <div className="val">{pgpPts > 0 ? `${pgpPts.toLocaleString()} pts` : '—'}</div>
-            <div className="lbl">PGP Score</div>
+            <div className="val">{formatRank(acRank)}</div>
+            <div className="lbl">AtCoder Ranking</div>
           </div>
         </div>
       );

@@ -159,6 +159,8 @@ class LeaderboardPaginationTest {
         );
         assertEquals(List.of("rank", "academicYear", "overallScore", "lcGlobalRank", "srPoints", "registerNumber"),
                 pageable.getValue().getSort().stream().map(Sort.Order::getProperty).toList());
+        assertEquals(Sort.Direction.DESC,
+                pageable.getValue().getSort().getOrderFor("academicYear").getDirection());
     }
 
     private static List<Student> students() {

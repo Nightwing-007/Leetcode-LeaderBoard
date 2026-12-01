@@ -13,10 +13,20 @@ public class UploadResponseDto {
     private String detectedType;
     private List<String> failedRows = new ArrayList<>();
     private List<String> warnings = new ArrayList<>();
+    private boolean duplicateWeek;
+    private boolean replacedExistingWeek;
+    private List<String> replacedPlatforms = new ArrayList<>();
 
     public UploadResponseDto() {}
 
     public UploadResponseDto(boolean success, String message, int totalRowsParsed, int studentsInserted, int studentsUpdated, int platformRecordsUpdated, String detectedType, List<String> failedRows, List<String> warnings) {
+        this(success, message, totalRowsParsed, studentsInserted, studentsUpdated, platformRecordsUpdated,
+                detectedType, failedRows, warnings, false, false, List.of());
+    }
+
+    public UploadResponseDto(boolean success, String message, int totalRowsParsed, int studentsInserted, int studentsUpdated,
+                             int platformRecordsUpdated, String detectedType, List<String> failedRows, List<String> warnings,
+                             boolean duplicateWeek, boolean replacedExistingWeek, List<String> replacedPlatforms) {
         this.success = success;
         this.message = message;
         this.totalRowsParsed = totalRowsParsed;
@@ -26,6 +36,9 @@ public class UploadResponseDto {
         this.detectedType = detectedType;
         this.failedRows = failedRows != null ? failedRows : new ArrayList<>();
         this.warnings = warnings != null ? warnings : new ArrayList<>();
+        this.duplicateWeek = duplicateWeek;
+        this.replacedExistingWeek = replacedExistingWeek;
+        this.replacedPlatforms = replacedPlatforms != null ? new ArrayList<>(replacedPlatforms) : new ArrayList<>();
     }
 
     public boolean isSuccess() {
@@ -124,5 +137,29 @@ public class UploadResponseDto {
 
     public void setWarnings(List<String> warnings) {
         this.warnings = warnings;
+    }
+
+    public boolean isDuplicateWeek() {
+        return duplicateWeek;
+    }
+
+    public void setDuplicateWeek(boolean duplicateWeek) {
+        this.duplicateWeek = duplicateWeek;
+    }
+
+    public boolean isReplacedExistingWeek() {
+        return replacedExistingWeek;
+    }
+
+    public void setReplacedExistingWeek(boolean replacedExistingWeek) {
+        this.replacedExistingWeek = replacedExistingWeek;
+    }
+
+    public List<String> getReplacedPlatforms() {
+        return replacedPlatforms;
+    }
+
+    public void setReplacedPlatforms(List<String> replacedPlatforms) {
+        this.replacedPlatforms = replacedPlatforms != null ? replacedPlatforms : new ArrayList<>();
     }
 }

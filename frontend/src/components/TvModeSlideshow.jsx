@@ -450,7 +450,8 @@ export function TvModeSlideshow({ students = [], onCloseTvMode }) {
                 <div key={department.department} className="stat-card tv-department-metric-card">
                   <div className="tv-department-metric-heading">
                     <span className={`rank-pill rank-${index < 3 ? index + 1 : 'other'}`}>#{index + 1}</span>
-                    <span className="badge-dept">{department.department}</span>
+                    <span className="badge-dept tv-department-name">{department.department}</span>
+                    <span className="tv-department-metric-spacer" aria-hidden="true" />
                   </div>
                   <strong className="tv-department-metric-primary">
                     {department.eliteSpecialistPercentage.toFixed(1)}%
@@ -477,7 +478,8 @@ export function TvModeSlideshow({ students = [], onCloseTvMode }) {
                 <div key={department.department} className="stat-card tv-department-metric-card">
                   <div className="tv-department-metric-heading">
                     <span className={`rank-pill rank-${index < 3 ? index + 1 : 'other'}`}>#{index + 1}</span>
-                    <span className="badge-dept">{department.department}</span>
+                    <span className="badge-dept tv-department-name">{department.department}</span>
+                    <span className="tv-department-metric-spacer" aria-hidden="true" />
                   </div>
                   <strong className="tv-department-metric-primary">
                     {department.averageSolved.toLocaleString(undefined, { maximumFractionDigits: 1 })} / student

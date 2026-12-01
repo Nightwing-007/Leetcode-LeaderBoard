@@ -7,11 +7,14 @@ import com.sece.leaderboard.entity.Assessment;
 import com.sece.leaderboard.entity.PlatformAccount;
 import com.sece.leaderboard.entity.PlatformPerformance;
 import com.sece.leaderboard.entity.Student;
+import com.sece.leaderboard.entity.WeeklyPlatformPerformance;
 import com.sece.leaderboard.repository.*;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -35,6 +38,8 @@ public class StudentController {
     private final PlatformPerformanceRepository platformPerformanceRepository;
     private final PlatformAccountRepository platformAccountRepository;
     private final AssessmentRepository assessmentRepository;
+    private final TrackingWeekRepository trackingWeekRepository;
+    private final WeeklyPlatformPerformanceRepository weeklyPerformanceRepository;
 
     public StudentController(
             StudentRepository studentRepository,
@@ -46,6 +51,33 @@ public class StudentController {
             PlatformAccountRepository platformAccountRepository,
             AssessmentRepository assessmentRepository
     ) {
+        this(
+                studentRepository,
+                rankCollegeTopperRepository,
+                rankYearTopperRepository,
+                rankDepartmentTopperRepository,
+                rankClassTopperRepository,
+                platformPerformanceRepository,
+                platformAccountRepository,
+                assessmentRepository,
+                null,
+                null
+        );
+    }
+
+    @Autowired
+    public StudentController(
+            StudentRepository studentRepository,
+            RankCollegeTopperRepository rankCollegeTopperRepository,
+            RankYearTopperRepository rankYearTopperRepository,
+            RankDepartmentTopperRepository rankDepartmentTopperRepository,
+            RankClassTopperRepository rankClassTopperRepository,
+            PlatformPerformanceRepository platformPerformanceRepository,
+            PlatformAccountRepository platformAccountRepository,
+            AssessmentRepository assessmentRepository,
+            TrackingWeekRepository trackingWeekRepository,
+            WeeklyPlatformPerformanceRepository weeklyPerformanceRepository
+    ) {
         this.studentRepository = studentRepository;
         this.rankCollegeTopperRepository = rankCollegeTopperRepository;
         this.rankYearTopperRepository = rankYearTopperRepository;
@@ -54,6 +86,8 @@ public class StudentController {
         this.platformPerformanceRepository = platformPerformanceRepository;
         this.platformAccountRepository = platformAccountRepository;
         this.assessmentRepository = assessmentRepository;
+        this.trackingWeekRepository = trackingWeekRepository;
+        this.weeklyPerformanceRepository = weeklyPerformanceRepository;
     }
 
     /**
@@ -123,22 +157,61 @@ public class StudentController {
             }
         }
 
+        Map<Integer, BigDecimal> normalizedByPlatform = new HashMap<>();
+        if (trackingWeekRepository != null && weeklyPerformanceRepository != null) {
+            trackingWeekRepository.findTopByActiveTrueOrderByWeekDateDesc().ifPresent(latestWeek -> {
+                for (WeeklyPlatformPerformance weekly : weeklyPerformanceRepository
+                        .findByStudentIdAndTrackingWeekWeekId(s.getId(), latestWeek.getWeekId())) {
+                    if (weekly.getPlatform() != null && weekly.getNormalizedScore() != null) {
+                        normalizedByPlatform.put(weekly.getPlatform().getId(), weekly.getNormalizedScore());
+                    }
+                }
+            });
+        }
+
+        List<Assessment> activeDigriAssessments = assessmentRepository
+                .findByStudentIdInAndTrackingWeekActiveTrueAndPlatformPlatformNameIgnoreCaseOrderByTrackingWeekWeekDateDescIdDesc(
+                        List.of(s.getId()), "Digri"
+                )
+                .stream()
+                .filter(a -> a.getScore() != null)
+                .toList();
+        BigDecimal activeDigriAvg = null;
+        if (!activeDigriAssessments.isEmpty()) {
+            BigDecimal sum = activeDigriAssessments.stream()
+                    .map(Assessment::getScore)
+                    .reduce(BigDecimal.ZERO, BigDecimal::add);
+            activeDigriAvg = sum.divide(BigDecimal.valueOf(activeDigriAssessments.size()), 2, RoundingMode.HALF_UP);
+        }
+
         for (PlatformPerformance perf : perfList) {
             if (perf.getCodingPlatform() == null) continue;
             Integer platformId = perf.getCodingPlatform().getId();
             String platformName = perf.getCodingPlatform().getPlatformName();
             String username = accountUsernameMap.get(platformId);
 
+            boolean isSkillRack = "SkillRack".equalsIgnoreCase(platformName);
+            boolean isDigri = "Digri".equalsIgnoreCase(platformName);
+            BigDecimal ratingValue = isDigri ? null : perf.getRating();
+            BigDecimal contestRatingValue = (isSkillRack || isDigri) ? null : perf.getContestRating();
+            BigDecimal assessmentScoreValue = isDigri
+                    ? (activeDigriAvg != null ? activeDigriAvg : perf.getAssessmentScore())
+                    : null;
+            BigDecimal normalizedScoreValue = isDigri
+                    ? (activeDigriAvg != null ? activeDigriAvg : normalizedByPlatform.get(platformId))
+                    : normalizedByPlatform.get(platformId);
+
             PlatformPerformanceDetailDto detailDto = new PlatformPerformanceDetailDto(
                     platformId,
                     platformName,
                     username,
                     perf.getProblemsSolved(),
-                    perf.getRating(),
-                    perf.getAssessmentScore(),
+                    ratingValue,
+                    assessmentScoreValue,
                     perf.getGlobalRank(),
                     perf.getAssessmentRank(),
-                    perf.getContestRating(),
+                    contestRatingValue,
+                    normalizedScoreValue,
                     perf.getUpdatedAt()
             );
 
@@ -154,7 +227,6 @@ public class StudentController {
             } else if ("SkillRack".equalsIgnoreCase(platformName)) {
                 dto.setPgpProgramsSolved(perf.getProblemsSolved());
                 if (perf.getRating() != null) dto.setPgpPoints(perf.getRating().intValue());
-                if (perf.getAssessmentScore() != null) dto.setPgpAptitudeScore(perf.getAssessmentScore().intValue());
                 dto.setPgpSkillrackRank(perf.getGlobalRank());
             }
         }

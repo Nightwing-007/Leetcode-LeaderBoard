@@ -75,8 +75,8 @@ class SampleSeedIntegrationTest {
 
         CodingPlatform leetCode = ensurePlatform("LeetCode", 30);
         CodingPlatform skillRack = ensurePlatform("SkillRack", 10);
-        ensurePlatform("Codeforces", 20);
-        ensurePlatform("AtCoder", 20);
+        CodingPlatform codeforces = ensurePlatform("Codeforces", 20);
+        CodingPlatform atCoder = ensurePlatform("AtCoder", 20);
         ensurePlatform("Digri", 20);
 
         seedBand(leetCode, "global_rank", 1, 100);
@@ -104,6 +104,32 @@ class SampleSeedIntegrationTest {
         seedBand(skillRack, "points", 2700, 60);
         seedBand(skillRack, "points", 3500, 80);
         seedBand(skillRack, "points", 7500, 100);
+
+        seedBand(codeforces, "global_rank", 1000, 100);
+        seedBand(codeforces, "global_rank", 5000, 85);
+        seedBand(codeforces, "global_rank", 15000, 70);
+        seedBand(codeforces, "global_rank", 40000, 50);
+        seedBand(codeforces, "global_rank", 80000, 30);
+        seedBand(codeforces, "global_rank", 150000, 10);
+        seedBand(codeforces, "contest_rating", 600, 10);
+        seedBand(codeforces, "contest_rating", 900, 30);
+        seedBand(codeforces, "contest_rating", 1200, 50);
+        seedBand(codeforces, "contest_rating", 1500, 70);
+        seedBand(codeforces, "contest_rating", 1800, 85);
+        seedBand(codeforces, "contest_rating", 2100, 100);
+
+        seedBand(atCoder, "global_rank", 500, 100);
+        seedBand(atCoder, "global_rank", 2500, 85);
+        seedBand(atCoder, "global_rank", 8000, 70);
+        seedBand(atCoder, "global_rank", 20000, 50);
+        seedBand(atCoder, "global_rank", 45000, 30);
+        seedBand(atCoder, "global_rank", 90000, 10);
+        seedBand(atCoder, "contest_rating", 100, 10);
+        seedBand(atCoder, "contest_rating", 400, 30);
+        seedBand(atCoder, "contest_rating", 800, 50);
+        seedBand(atCoder, "contest_rating", 1200, 70);
+        seedBand(atCoder, "contest_rating", 1600, 85);
+        seedBand(atCoder, "contest_rating", 2000, 100);
 
         applySchemaViews();
     }
@@ -137,6 +163,8 @@ class SampleSeedIntegrationTest {
         LeaderboardRowDto top = page.getContent().get(0);
         assertNotNull(top.getOverallScore());
         assertNotNull(top.getCategory());
+        assertEquals(480, platformAccountRepository.count());
+        assertCompleteFivePlatformCoverage(1);
     }
 
     @Test
@@ -171,6 +199,7 @@ class SampleSeedIntegrationTest {
         assertEquals(480, platformAccountRepository.count());
         assertEquals(0, archivedPerformanceRepository.count());
         assertEquals(0, archivedAssessmentRepository.count());
+        assertCompleteFivePlatformCoverage(5);
 
         String sampleRollNo = "23AD001";
         BigDecimal preScore = queryOverallScore(sampleRollNo);
@@ -227,10 +256,14 @@ class SampleSeedIntegrationTest {
                         + " JOIN students s ON s.id = w.student_id WHERE s.register_number = ? AND w.week_id = '2026-11-13' AND cp.platform_name = 'LeetCode') * 30.00"
                         + " + (SELECT normalized_score FROM weekly_platform_performance w JOIN coding_platforms cp ON cp.id = w.platform_id "
                         + " JOIN students s ON s.id = w.student_id WHERE s.register_number = ? AND w.week_id = '2026-11-13' AND cp.platform_name = 'SkillRack') * 10.00"
+                        + " + (SELECT normalized_score FROM weekly_platform_performance w JOIN coding_platforms cp ON cp.id = w.platform_id "
+                        + " JOIN students s ON s.id = w.student_id WHERE s.register_number = ? AND w.week_id = '2026-11-13' AND cp.platform_name = 'Codeforces') * 20.00"
+                        + " + (SELECT normalized_score FROM weekly_platform_performance w JOIN coding_platforms cp ON cp.id = w.platform_id "
+                        + " JOIN students s ON s.id = w.student_id WHERE s.register_number = ? AND w.week_id = '2026-11-13' AND cp.platform_name = 'AtCoder') * 20.00"
                         + " + (? * 20.00)"
-                        + ") / 60.00)::numeric, 2)",
+                        + ") / 100.00)::numeric, 2)",
                 BigDecimal.class,
-                sampleRollNo, sampleRollNo, weeksTwoToSixAvg
+                sampleRollNo, sampleRollNo, sampleRollNo, sampleRollNo, weeksTwoToSixAvg
         );
 
         assertNotNull(postScore);
@@ -239,9 +272,90 @@ class SampleSeedIntegrationTest {
         assertEquals(0, postScore.compareTo(weekSixExpectedScore));
         assertNotEquals(0, preDigriAvg.compareTo(postDigriAvg));
         assertNotEquals(0, preScore.compareTo(postScore));
+        assertCompleteFivePlatformCoverage(5);
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM archived_platform_performance WHERE normalized_score IS NULL",
+                Integer.class
+        ));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM archived_platform_performance a JOIN coding_platforms cp ON cp.id = a.platform_id "
+                        + "WHERE UPPER(cp.platform_name) = 'SKILLRACK' AND a.assessment_score IS NOT NULL",
+                Integer.class
+        ));
+        var sampleDetail = jdbcTemplate.queryForMap(
+                "SELECT v.register_number, v.overall_score, v.category, "
+                        + "MAX(w.normalized_score) FILTER (WHERE UPPER(cp.platform_name) = 'LEETCODE') AS lc_score, "
+                        + "MAX(w.global_rank) FILTER (WHERE UPPER(cp.platform_name) = 'LEETCODE') AS lc_rank, "
+                        + "MAX(w.contest_rating) FILTER (WHERE UPPER(cp.platform_name) = 'LEETCODE') AS lc_rating, "
+                        + "MAX(w.normalized_score) FILTER (WHERE UPPER(cp.platform_name) = 'SKILLRACK') AS sr_score, "
+                        + "MAX(w.global_rank) FILTER (WHERE UPPER(cp.platform_name) = 'SKILLRACK') AS sr_rank, "
+                        + "MAX(w.rating) FILTER (WHERE UPPER(cp.platform_name) = 'SKILLRACK') AS sr_points, "
+                        + "MAX(w.normalized_score) FILTER (WHERE UPPER(cp.platform_name) = 'CODEFORCES') AS cf_score, "
+                        + "MAX(w.global_rank) FILTER (WHERE UPPER(cp.platform_name) = 'CODEFORCES') AS cf_rank, "
+                        + "MAX(w.contest_rating) FILTER (WHERE UPPER(cp.platform_name) = 'CODEFORCES') AS cf_rating, "
+                        + "MAX(w.normalized_score) FILTER (WHERE UPPER(cp.platform_name) = 'ATCODER') AS ac_score, "
+                        + "MAX(w.global_rank) FILTER (WHERE UPPER(cp.platform_name) = 'ATCODER') AS ac_rank, "
+                        + "MAX(w.contest_rating) FILTER (WHERE UPPER(cp.platform_name) = 'ATCODER') AS ac_rating, "
+                        + "MAX(w.normalized_score) FILTER (WHERE UPPER(cp.platform_name) = 'DIGRI') AS dg_week_score "
+                        + "FROM v_student_overall_scores v "
+                        + "JOIN students s ON s.id = v.student_id "
+                        + "JOIN weekly_platform_performance w ON w.student_id = s.id AND w.week_id = '2026-11-13' "
+                        + "JOIN coding_platforms cp ON cp.id = w.platform_id "
+                        + "WHERE v.register_number = ? "
+                        + "GROUP BY v.register_number, v.overall_score, v.category",
+                sampleRollNo
+        );
         System.out.println("Rollover sample student " + sampleRollNo
                 + ": preDigriAvg=" + preDigriAvg + ", postDigriAvg=" + postDigriAvg
-                + ", preOverallScore=" + preScore + ", postOverallScore=" + postScore);
+                + ", preOverallScore=" + preScore + ", postOverallScore=" + postScore
+                + ", week6Metrics=" + sampleDetail);
+    }
+
+    private void assertCompleteFivePlatformCoverage(int expectedWeeks) {
+        int expectedPerPlatform = 120 * expectedWeeks;
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM weekly_platform_performance WHERE normalized_score IS NULL",
+                Integer.class
+        ));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM weekly_platform_performance w JOIN coding_platforms cp ON cp.id = w.platform_id "
+                        + "WHERE UPPER(cp.platform_name) IN ('LEETCODE', 'SKILLRACK', 'CODEFORCES', 'ATCODER') "
+                        + "AND (w.global_rank IS NULL OR w.global_rank <= 0 OR w.problems_solved IS NULL OR w.problems_solved <= 0)",
+                Integer.class
+        ));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM weekly_platform_performance w JOIN coding_platforms cp ON cp.id = w.platform_id "
+                        + "WHERE UPPER(cp.platform_name) IN ('LEETCODE', 'CODEFORCES', 'ATCODER') "
+                        + "AND (w.contest_rating IS NULL OR w.contest_rating <= 0)",
+                Integer.class
+        ));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM weekly_platform_performance w JOIN coding_platforms cp ON cp.id = w.platform_id "
+                        + "WHERE UPPER(cp.platform_name) = 'SKILLRACK' "
+                        + "AND (w.rating IS NULL OR w.rating <= 0 OR w.assessment_score IS NOT NULL OR w.contest_rating IS NOT NULL)",
+                Integer.class
+        ));
+        assertEquals(expectedPerPlatform, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM weekly_platform_performance w JOIN coding_platforms cp ON cp.id = w.platform_id "
+                        + "WHERE UPPER(cp.platform_name) = 'DIGRI' AND w.assessment_score BETWEEN 0 AND 100 "
+                        + "AND w.problems_solved > 0 AND w.normalized_score IS NOT NULL",
+                Integer.class
+        ));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM platform_performance p JOIN coding_platforms cp ON cp.id = p.platform_id "
+                        + "WHERE UPPER(cp.platform_name) = 'SKILLRACK' AND (p.assessment_score IS NOT NULL OR p.contest_rating IS NOT NULL)",
+                Integer.class
+        ));
+        assertEquals(480, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM platform_performance p JOIN coding_platforms cp ON cp.id = p.platform_id "
+                        + "WHERE UPPER(cp.platform_name) IN ('LEETCODE', 'SKILLRACK', 'CODEFORCES', 'ATCODER') "
+                        + "AND p.global_rank > 0 AND p.problems_solved > 0",
+                Integer.class
+        ));
+        assertEquals(120, jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM v_student_overall_scores WHERE overall_score IS NOT NULL AND category IS NOT NULL",
+                Integer.class
+        ));
     }
 
     private BigDecimal queryOverallScore(String registerNumber) {

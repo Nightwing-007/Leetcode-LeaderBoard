@@ -514,35 +514,32 @@ export function LeaderboardTable({
           />
         </div>
 
-        {/* Sort By Dropdown */}
-        <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
-          <ArrowUpDown size={16} color="var(--text-light)" />
-          <CustomSelect
-            value={sortBy}
-            onChange={(e) => onSortByChange?.(e.target.value)}
-            options={
-              activeTab === 'weekly' ? [
-                { value: 'weekly_rank', label: 'Sort by: Assessment Rank' },
-                { value: 'weekly_score', label: 'Sort by: Test Score (highest first)' },
-                { value: 'weekly_code', label: 'Sort by: Coding Score' },
-                { value: 'weekly_mcq', label: 'Sort by: MCQ Score' }
-              ] :
-              activeTab === 'leetcode' ? [
-                { value: 'global_rank', label: 'Sort by: Global Rank' },
-                { value: 'lc_rating', label: 'Sort by: Contest Rating' },
-                { value: 'lc_solved', label: 'Sort by: Solved Problems' }
-              ] :
-              activeTab === 'pgp' ? [
-                { value: 'pgp_rank', label: 'Sort by: SkillRack Rank' },
-                { value: 'pgp_points', label: 'Sort by: SkillRack Points' },
-                { value: 'pgp_solved', label: 'Sort by: Programs Solved' },
-              ] : [
-                { value: 'rank', label: 'Sort by: Institutional Rank' },
-                { value: 'score', label: 'Sort by: Overall Composite Score' }
-              ]
-            }
-          />
-        </div>
+        {/* Sort By Dropdown (hidden on the 4 Topper tabs) */}
+        {!['college', 'year', 'department', 'dept_year'].includes(activeTab) && (
+          <div style={{ display: 'flex', alignItems: 'center', gap: '0.5rem' }}>
+            <ArrowUpDown size={16} color="var(--text-light)" />
+            <CustomSelect
+              value={sortBy}
+              onChange={(e) => onSortByChange?.(e.target.value)}
+              options={
+                activeTab === 'weekly' ? [
+                  { value: 'weekly_score', label: 'Sort by: Test Score (highest first)' },
+                  { value: 'weekly_code', label: 'Sort by: Coding Score' },
+                  { value: 'weekly_mcq', label: 'Sort by: MCQ Score' }
+                ] :
+                activeTab === 'leetcode' ? [
+                  { value: 'global_rank', label: 'Sort by: Global Rank' },
+                  { value: 'lc_rating', label: 'Sort by: Contest Rating' },
+                  { value: 'lc_solved', label: 'Sort by: Solved Problems' }
+                ] : [
+                  { value: 'pgp_rank', label: 'Sort by: SkillRack Rank' },
+                  { value: 'pgp_points', label: 'Sort by: SkillRack Points' },
+                  { value: 'pgp_solved', label: 'Sort by: Programs Solved' }
+                ]
+              }
+            />
+          </div>
+        )}
       </div>
 
       {/* Table Display */}
@@ -571,7 +568,6 @@ export function LeaderboardTable({
                   <th style={{ minWidth: '120px' }}>Test Score</th>
                   <th style={{ minWidth: '160px' }}>Coding (4 Programs)</th>
                   <th style={{ minWidth: '150px' }}>Aptitude MCQ (100)</th>
-                  <th style={{ minWidth: '110px' }}>Test Rank</th>
                   <th style={{ minWidth: '120px' }}>Overall PGP</th>
                 </>
               )}
@@ -632,7 +628,6 @@ export function LeaderboardTable({
                 const pgpRank = st.srGlobalRank ?? st.pgp?.skillrackRank ?? st.pgpSkillrackRank ?? null;
 
                 const weeklyScore = displayMetric(st.weeklyAssessment?.score ?? st.weeklyScore ?? null);
-                const weeklyRank = displayMetric(st.weeklyAssessment?.rank ?? st.weeklyRank ?? null);
                 const weeklyCode = displayMetric(st.weeklyAssessment?.codeScore ?? st.weeklyCodeScore ?? null);
                 const weeklyMcq = displayMetric(st.weeklyAssessment?.mcqScore ?? st.weeklyMcqScore ?? null);
 
@@ -752,11 +747,6 @@ export function LeaderboardTable({
                           <td>
                             <span style={{ fontWeight: 700, color: '#2563EB', fontSize: '0.85rem' }}>
                               {weeklyMcq != null ? `${weeklyMcq} / 100` : 'N/A'}
-                            </span>
-                          </td>
-                          <td>
-                            <span style={{ fontWeight: 700, color: 'var(--text-muted)', fontSize: '0.85rem' }}>
-                              {weeklyRank > 0 ? `#${weeklyRank}` : 'N/A'}
                             </span>
                           </td>
                           <td>

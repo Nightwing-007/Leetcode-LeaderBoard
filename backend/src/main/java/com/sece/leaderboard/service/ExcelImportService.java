@@ -144,7 +144,19 @@ public class ExcelImportService {
         }
 
         boolean archiveRollover = weekTrackingService.wouldArchiveOnBeginWeek(weekDate);
+        Set<String> preExistingPlatforms = new LinkedHashSet<>();
+        for (PreparedBatchFile prepared : preparedFiles) {
+            LocalDate targetWeek = weekDate;
+            codingPlatformRepository.findByPlatformNameIgnoreCase(prepared.platform())
+                    .ifPresent(platform -> {
+                        if (weekTrackingService.hasExistingWeekPlatformData(targetWeek, platform.getId())) {
+                            preExistingPlatforms.add(prepared.platform());
+                        }
+                    });
+        }
         Set<String> replacedPlatforms = new HashSet<>();
+        List<String> replacedPlatformNames = new ArrayList<>();
+        List<String> replacedFiles = new ArrayList<>();
         List<BatchUploadFileResultDto> results = new ArrayList<>();
         int attemptedFiles = 0;
         for (int i = 0; i < preparedFiles.size(); i++) {
@@ -162,6 +174,12 @@ public class ExcelImportService {
                 );
                 if (!importResult.isSuccess()) {
                     throw new IllegalArgumentException(importResult.getMessage());
+                }
+                if (preExistingPlatforms.contains(file.platform())) {
+                    if (!replacedPlatformNames.contains(file.platform())) {
+                        replacedPlatformNames.add(file.platform());
+                    }
+                    replacedFiles.add(file.fileName());
                 }
                 results.add(new BatchUploadFileResultDto(
                         file.fileName(),
@@ -199,7 +217,17 @@ public class ExcelImportService {
             }
         }
 
-        return new BatchUploadResponseDto(weekDate.toString(), attemptedFiles, results, archiveRollover);
+        boolean replacedExisting = !replacedPlatformNames.isEmpty();
+        return new BatchUploadResponseDto(
+                weekDate.toString(),
+                attemptedFiles,
+                results,
+                archiveRollover,
+                replacedExisting,
+                replacedExisting,
+                List.copyOf(replacedPlatformNames),
+                List.copyOf(replacedFiles)
+        );
     }
 
     private UploadResponseDto importWorkbook(InputStream inputStream, LocalDate weekDate,
@@ -276,7 +304,13 @@ public class ExcelImportService {
                     .map(context -> getOrCreatePlatform(context.sheetPlatform(), seedContext))
                     .distinct()
                     .toList();
+            List<String> replacedPlatformNames = new ArrayList<>();
             if (replaceExistingWeekData) {
+                for (CodingPlatform targetPlatform : targetPlatforms) {
+                    if (weekTrackingService.hasExistingWeekPlatformData(weekDate, targetPlatform.getId())) {
+                        replacedPlatformNames.add(targetPlatform.getPlatformName());
+                    }
+                }
                 weekTrackingService.replaceWeekData(
                         trackingWeek,
                         targetPlatforms.stream().map(CodingPlatform::getId).toList()
@@ -390,6 +424,7 @@ public class ExcelImportService {
                 TransactionAspectSupport.currentTransactionStatus().setRollbackOnly();
             }
 
+            boolean replacedExisting = !replacedPlatformNames.isEmpty();
             return new UploadResponseDto(
                     success,
                     summaryMessage,
@@ -399,7 +434,10 @@ public class ExcelImportService {
                     platformRecordsUpdated,
                     detectedFileType,
                     failedRows,
-                    warnings
+                    warnings,
+                    replacedExisting,
+                    replacedExisting,
+                    replacedPlatformNames
             );
 
         } catch (IllegalArgumentException e) {
@@ -532,7 +570,11 @@ public class ExcelImportService {
             if (rating != null) {
                 perf.setContestRating(rating);
                 perf.setRating(rating);
+            } else {
+                perf.setContestRating(null);
+                perf.setRating(null);
             }
+            perf.setAssessmentScore(null);
             if (globalRank != null) perf.setGlobalRank(globalRank);
 
             perf.setUpdatedAt(ZonedDateTime.now());
@@ -548,12 +590,12 @@ public class ExcelImportService {
 
             Integer solved = getIntValue(row, colMap.get("PROGRAMS_SOLVED"), null);
             Integer points = getIntValue(row, colMap.get("TOTAL_POINTS"), null);
-            Integer aptitude = getIntValue(row, colMap.get("APTITUDE_SCORE"), null);
             Long skillrackRank = getLongValue(row, colMap.get("SKILLRACK_RANK"), null);
 
             perf.setProblemsSolved(solved);
             perf.setRating(points == null ? null : BigDecimal.valueOf(points));
-            if (aptitude != null) perf.setAssessmentScore(BigDecimal.valueOf(aptitude));
+            perf.setContestRating(null);
+            perf.setAssessmentScore(null);
             if (skillrackRank != null) perf.setGlobalRank(skillrackRank);
 
             perf.setUpdatedAt(ZonedDateTime.now());
@@ -695,7 +737,11 @@ public class ExcelImportService {
         if (rating != null) {
             perf.setRating(rating);
             perf.setContestRating(rating);
+        } else {
+            perf.setRating(null);
+            perf.setContestRating(null);
         }
+        perf.setAssessmentScore(null);
         if (solved != null) {
             perf.setProblemsSolved(solved);
         }

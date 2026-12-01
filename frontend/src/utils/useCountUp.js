@@ -4,14 +4,14 @@ import { useState, useEffect, useRef } from 'react';
  * Animated count-up hook. Counts from 0 to `end` over `duration` ms.
  * Uses requestAnimationFrame for smooth 60fps animation.
  */
-export function useCountUp(end, duration = 800) {
+export function useCountUp(end, duration = 800, decimals = 0) {
   const [value, setValue] = useState(0);
   const prevEnd = useRef(0);
   const frameRef = useRef(null);
 
   useEffect(() => {
     const numEnd = Number(end);
-    if (isNaN(numEnd)) {
+    if (end === null || end === undefined || isNaN(numEnd)) {
       setValue(0);
       return;
     }
@@ -19,6 +19,7 @@ export function useCountUp(end, duration = 800) {
     const startVal = prevEnd.current;
     const startTime = performance.now();
     const diff = numEnd - startVal;
+    const factor = Math.pow(10, Math.max(0, decimals));
 
     if (diff === 0) {
       setValue(numEnd);
@@ -30,12 +31,12 @@ export function useCountUp(end, duration = 800) {
       const progress = Math.min(elapsed / duration, 1);
       // Ease out quad for smooth deceleration
       const eased = 1 - (1 - progress) * (1 - progress);
-      const current = Math.round(startVal + diff * eased);
-      setValue(current);
-
       if (progress < 1) {
+        const current = Math.round((startVal + diff * eased) * factor) / factor;
+        setValue(current);
         frameRef.current = requestAnimationFrame(animate);
       } else {
+        setValue(numEnd);
         prevEnd.current = numEnd;
       }
     };
@@ -47,7 +48,7 @@ export function useCountUp(end, duration = 800) {
         cancelAnimationFrame(frameRef.current);
       }
     };
-  }, [end, duration]);
+  }, [end, duration, decimals]);
 
   return value;
 }

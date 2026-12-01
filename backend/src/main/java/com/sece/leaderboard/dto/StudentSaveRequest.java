@@ -1,11 +1,13 @@
 package com.sece.leaderboard.dto;
 
 import com.fasterxml.jackson.annotation.JsonAlias;
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 import jakarta.validation.constraints.NotBlank;
 import java.math.BigDecimal;
 
+@JsonIgnoreProperties(ignoreUnknown = true)
 public class StudentSaveRequest {
-    private Long id;
+    private String id;
 
     @NotBlank(message = "Roll No is required")
     private String rollNo;
@@ -66,8 +68,8 @@ public class StudentSaveRequest {
 
     public StudentSaveRequest() {}
 
-    public Long getId() { return id; }
-    public void setId(Long id) { this.id = id; }
+    public String getId() { return id; }
+    public void setId(String id) { this.id = id; }
 
     public String getRollNo() { return rollNo; }
     public void setRollNo(String rollNo) { this.rollNo = rollNo; }

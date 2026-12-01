@@ -82,6 +82,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
         problemsSolved: lc.solvedTotal ?? current.lcSolvedTotal ?? null,
         rating: lc.contestRating ?? current.lcContestRating ?? null,
         contestRating: lc.contestRating ?? current.lcContestRating ?? null,
+        normalizedScore: current.lcNormalizedScore ?? null,
         globalRank: lc.globalRank ?? current.lcGlobalRank ?? null
       });
     }
@@ -97,13 +98,14 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
         platformUsername: pgp.skillrackUsername || current.skillrackUsername || current.rollNo,
         problemsSolved: pgp.programsSolved ?? current.pgpProgramsSolved ?? null,
         rating: pgp.points ?? current.pgpPoints ?? null,
-        assessmentScore: pgp.aptitudeScore ?? current.pgpAptitudeScore ?? null,
-        globalRank: pgp.skillrackRank ?? current.pgpSkillrackRank ?? null
+        normalizedScore: current.srNormalizedScore ?? null,
+        globalRank: pgp.skillrackRank ?? current.srGlobalRank ?? current.pgpSkillrackRank ?? null
       });
     }
 
     if (
       cf.codeforcesUsername ||
+      current.codeforcesId ||
       current.codeforcesUsername ||
       (cf.problemsSolved ?? current.codeforcesSolved ?? 0) > 0 ||
       (cf.contestRating ?? current.codeforcesRating ?? 0) > 0 ||
@@ -111,16 +113,18 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
     ) {
       platformList.push({
         platformName: 'Codeforces',
-        platformUsername: cf.codeforcesUsername || current.codeforcesUsername || '—',
+        platformUsername: cf.codeforcesUsername || current.codeforcesId || current.codeforcesUsername || '—',
         problemsSolved: cf.problemsSolved ?? current.codeforcesSolved ?? null,
         rating: cf.contestRating ?? current.codeforcesRating ?? null,
         contestRating: cf.contestRating ?? current.codeforcesRating ?? null,
+        normalizedScore: null,
         globalRank: cf.globalRank ?? current.codeforcesRank ?? null
       });
     }
 
     if (
       ac.atcoderUsername ||
+      current.atcoderId ||
       current.atcoderUsername ||
       (ac.problemsSolved ?? current.atcoderSolved ?? 0) > 0 ||
       (ac.contestRating ?? current.atcoderRating ?? 0) > 0 ||
@@ -128,19 +132,22 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
     ) {
       platformList.push({
         platformName: 'AtCoder',
-        platformUsername: ac.atcoderUsername || current.atcoderUsername || '—',
+        platformUsername: ac.atcoderUsername || current.atcoderId || current.atcoderUsername || '—',
         problemsSolved: ac.problemsSolved ?? current.atcoderSolved ?? null,
         rating: ac.contestRating ?? current.atcoderRating ?? null,
         contestRating: ac.contestRating ?? current.atcoderRating ?? null,
+        normalizedScore: null,
         globalRank: ac.globalRank ?? current.atcoderRank ?? null
       });
     }
 
-    if (digri.digriUsername || current.digriUsername || current.digriScore != null) {
+    if (digri.digriUsername || current.digriId || current.digriUsername || current.digriScore != null) {
       platformList.push({
         platformName: 'Digri',
-        platformUsername: digri.digriUsername || current.digriUsername || '—',
-        assessmentScore: digri.score ?? current.digriScore ?? null
+        platformUsername: digri.digriUsername || current.digriId || current.digriUsername || '—',
+        problemsSolved: current.digriSolved ?? null,
+        assessmentScore: digri.score ?? current.digriScore ?? null,
+        normalizedScore: digri.score ?? current.digriScore ?? null
       });
     }
   }
@@ -331,10 +338,23 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 260px), 1fr))', gap: '0.75rem' }}>
               {platformList.map((platform, idx) => {
                 const pName = platform.platformName || 'Platform';
+                const pLower = pName.toLowerCase();
+                const isSkillRack = pLower.includes('skillrack') || pLower.includes('pgp');
+                const isDigri = pLower.includes('digri') || pLower.includes('degre');
+                const isCodeforcesOrAtcoder = pLower.includes('codeforces') || pLower.includes('atcoder');
                 const pUser = platform.platformUsername || platform.username || 'N/A';
                 const pSolved = displayMetric(platform.problemsSolved ?? null);
-                const pRating = displayMetric(platform.contestRating ?? platform.rating ?? null);
-                const pScore = displayMetric(platform.assessmentScore ?? null);
+                const pRating = isDigri
+                  ? null
+                  : displayMetric(
+                      isSkillRack
+                        ? (platform.rating ?? current.pgpPoints ?? null)
+                        : (platform.contestRating ?? platform.rating ?? null)
+                    );
+                const rawScore = isDigri
+                  ? (platform.assessmentScore ?? platform.normalizedScore ?? null)
+                  : (platform.normalizedScore ?? null);
+                const pScore = rawScore != null && Number.isFinite(Number(rawScore)) ? Number(rawScore) : null;
                 const pRank = displayMetric(platform.globalRank ?? null);
 
                 return (
@@ -357,9 +377,9 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
                             {pSolved} Solved
                           </span>
                         )}
-                        {pRating != null && (pName.toLowerCase().includes('skillrack') || Number(pRating) > 0) && (
+                        {pRating != null && (isSkillRack || Number(pRating) > 0) && (
                           <span style={{ background: 'var(--sece-navy-100)', color: 'var(--text-brand-strong)', padding: '2px 7px', borderRadius: '5px', fontSize: '0.75rem', fontWeight: 800 }}>
-                            {pName.toLowerCase().includes('skillrack') ? 'SkillRack Points' : 'Rating'}: {Math.round(Number(pRating))}
+                            {isSkillRack ? 'SkillRack Points' : 'Rating'}: {Math.round(Number(pRating)).toLocaleString()}
                           </span>
                         )}
                       </div>
@@ -372,27 +392,25 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
                         <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>Problems Solved</div>
                       </div>
 
-                      {(pRating != null || 'contestRating' in platform || 'rating' in platform) && (
+                      {!isDigri && (pRating != null || 'contestRating' in platform || 'rating' in platform) && (
                         <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
                           <div style={{ fontWeight: 800, fontSize: '0.95rem', color: 'var(--text-brand)' }}>
-                            {pRating != null ? `🔥 ${Math.round(Number(pRating))}` : '—'}
+                            {pRating != null ? `🔥 ${Math.round(Number(pRating)).toLocaleString()}` : '—'}
                           </div>
                           <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>
-                            {pName.toLowerCase().includes('skillrack') ? 'SkillRack Points' : 'Contest Rating'}
+                            {isSkillRack ? 'SkillRack Points' : 'Contest Rating'}
                           </div>
                         </div>
                       )}
 
-                      {(pScore != null || 'assessmentScore' in platform) && (
-                        <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
-                          <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#D97706' }}>
-                            {pScore != null ? Number(pScore).toLocaleString() : '—'}
-                          </div>
-                          <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>
-                            {pName.toLowerCase().includes('skillrack') ? 'Aptitude Score' : 'Score'}
-                          </div>
+                      <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
+                        <div style={{ fontWeight: 800, fontSize: '0.95rem', color: '#D97706' }}>
+                          {pScore != null
+                            ? pScore.toLocaleString(undefined, { maximumFractionDigits: 2 })
+                            : '—'}
                         </div>
-                      )}
+                        <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>Score</div>
+                      </div>
 
                       {(pRank != null || 'globalRank' in platform) && (
                         <div style={{ background: 'var(--bg-card)', padding: '0.4rem', borderRadius: '6px' }}>
@@ -402,7 +420,7 @@ export function StudentDetailCard({ student, onClose, isAdmin = false, onEdit, o
                               : '—'}
                           </div>
                           <div style={{ fontSize: '0.62rem', color: 'var(--text-muted)' }}>
-                            {pName.toLowerCase().includes('skillrack') ? 'SkillRack Global Rank' : 'Global Rank'}
+                            {isSkillRack ? 'SkillRack Global Rank' : 'Global Rank'}
                           </div>
                         </div>
                       )}

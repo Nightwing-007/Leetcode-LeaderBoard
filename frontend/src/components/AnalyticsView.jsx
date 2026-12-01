@@ -44,8 +44,9 @@ function categoryBarShape(category, chartMode) {
   };
 }
 
-function AnimatedValue({ value, prefix = '', suffix = '' }) {
-  const animated = useCountUp(value, 900);
+function AnimatedValue({ value, prefix = '', suffix = '', decimals = 1 }) {
+  const isFloat = typeof value === 'number' && !Number.isInteger(value);
+  const animated = useCountUp(value, 900, isFloat ? decimals : 0);
 
   if (value === null || value === undefined || !Number.isFinite(Number(value))) {
     return <>—</>;
@@ -54,9 +55,9 @@ function AnimatedValue({ value, prefix = '', suffix = '' }) {
   return (
     <>
       {prefix}
-      {typeof value === 'number' && !Number.isInteger(value)
-        ? Number(animated).toFixed(1)
-        : animated.toLocaleString()}
+      {isFloat
+        ? Number(animated).toFixed(decimals)
+        : Math.round(Number(animated)).toLocaleString()}
       {suffix}
     </>
   );
@@ -214,7 +215,8 @@ export function AnalyticsView({ students = [], data, activeTab = 'college' }) {
     const cfRanks = effectiveStudents
       .map((s) => {
         if (!s) return null;
-        if (s.codeforcesRank != null && Number(s.codeforcesRank) > 0) return Number(s.codeforcesRank);
+        const directRank = s.codeforcesRank ?? s.codeforces?.globalRank;
+        if (directRank != null && Number(directRank) > 0) return Number(directRank);
         if (Array.isArray(s.platformPerformance)) {
           const p = s.platformPerformance.find((item) =>
             item?.platformName?.toLowerCase().includes('codeforces')
@@ -223,14 +225,15 @@ export function AnalyticsView({ students = [], data, activeTab = 'college' }) {
         }
         return null;
       })
-      .filter(Boolean);
+      .filter((rank) => rank != null);
     const bestCodeforcesRankVal = cfRanks.length > 0 ? Math.min(...cfRanks) : null;
 
     // 2. AtCoder Ranking (Best Rank across students)
     const atcoderRanks = effectiveStudents
       .map((s) => {
         if (!s) return null;
-        if (s.atcoderRank != null && Number(s.atcoderRank) > 0) return Number(s.atcoderRank);
+        const directRank = s.atcoderRank ?? s.atcoder?.globalRank;
+        if (directRank != null && Number(directRank) > 0) return Number(directRank);
         if (Array.isArray(s.platformPerformance)) {
           const p = s.platformPerformance.find((item) =>
             item?.platformName?.toLowerCase().includes('atcoder')
@@ -239,7 +242,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college' }) {
         }
         return null;
       })
-      .filter(Boolean);
+      .filter((rank) => rank != null);
     const bestAtcoderRankVal = atcoderRanks.length > 0 ? Math.min(...atcoderRanks) : null;
 
     // 3. Digri Average Score
@@ -248,12 +251,12 @@ export function AnalyticsView({ students = [], data, activeTab = 'college' }) {
         if (!s) return null;
         const isUnscoredStudent = s.overallScore === null && s.category == null;
         const scoreMetric = (value) => (
-          value != null && Number.isFinite(Number(value)) &&
+          value != null && value !== '' && Number.isFinite(Number(value)) &&
           !(isUnscoredStudent && Number(value) === 0)
             ? Number(value)
             : null
         );
-        const digriScore = scoreMetric(s.digriScore);
+        const digriScore = scoreMetric(s.digriScore ?? s.digri?.score);
         if (digriScore != null) return digriScore;
         const degreScore = scoreMetric(s.degreScore);
         if (degreScore != null) return degreScore;
@@ -263,14 +266,14 @@ export function AnalyticsView({ students = [], data, activeTab = 'college' }) {
           const p = s.platformPerformance.find((item) =>
             item?.platformName?.toLowerCase().includes('digri')
           );
-          const platformScore = scoreMetric(p?.assessmentScore);
+          const platformScore = scoreMetric(p?.assessmentScore ?? p?.normalizedScore);
           if (platformScore != null) return platformScore;
         }
         return null;
       })
-      .filter(Boolean);
+      .filter((score) => score != null);
     const avgDigriScoreVal = digriScores.length > 0
-      ? Math.round((digriScores.reduce((a, b) => a + b, 0) / digriScores.length) * 10) / 10
+      ? Math.round((digriScores.reduce((a, b) => a + b, 0) / digriScores.length) * 100) / 100
       : null;
 
     // Weekly Assessment Stats
@@ -462,7 +465,7 @@ export function AnalyticsView({ students = [], data, activeTab = 'college' }) {
             </div>
             <div className="stat-info">
               <div className="stat-value" style={{ color: '#059669' }}>
-                <AnimatedValue value={avgDigriScore} suffix="%" />
+                <AnimatedValue value={avgDigriScore} suffix="%" decimals={2} />
               </div>
               <div className="stat-label">Digri Average Score</div>
             </div>

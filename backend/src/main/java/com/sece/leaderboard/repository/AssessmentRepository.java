@@ -14,6 +14,7 @@ public interface AssessmentRepository extends JpaRepository<Assessment, Long> {
     java.util.Optional<Assessment> findTopByStudentIdOrderByAssessmentDateDescIdDesc(Long studentId);
     List<Assessment> findByTrackingWeekWeekId(String weekId);
     List<Assessment> findByTrackingWeekWeekIdAndPlatformIdIn(String weekId, java.util.Collection<Integer> platformIds);
+    boolean existsByTrackingWeekWeekIdAndPlatformId(String weekId, Integer platformId);
     long deleteByTrackingWeekWeekIdAndPlatformIdIn(String weekId, java.util.Collection<Integer> platformIds);
     long deleteByStudentIdAndTrackingWeekWeekIdAndPlatformId(Long studentId, String weekId, Integer platformId);
     boolean existsByTrackingWeekActiveTrueAndPlatformPlatformNameIgnoreCase(String platformName);

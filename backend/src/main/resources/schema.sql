@@ -148,7 +148,9 @@ CREATE INDEX IF NOT EXISTS idx_assessments_week_platform ON assessments(week_id,
 CREATE INDEX IF NOT EXISTS idx_weekly_performance_week ON weekly_platform_performance(week_id, platform_id);
 
 DELETE FROM platform_score_bands
-WHERE platform_id IN (SELECT id FROM coding_platforms WHERE UPPER(platform_name) IN ('LEETCODE', 'SKILLRACK'));
+WHERE platform_id IN (
+    SELECT id FROM coding_platforms WHERE UPPER(platform_name) IN ('LEETCODE', 'SKILLRACK', 'CODEFORCES', 'ATCODER')
+);
 
 INSERT INTO platform_score_bands (platform_id, metric_key, comparison_operator, threshold_value, normalized_score)
 SELECT cp.id, band.metric_key, band.comparison_operator, band.threshold_value, band.normalized_score
@@ -189,6 +191,48 @@ CROSS JOIN (VALUES
     ('points', 'GTE', 7500, 100)
 ) AS band(metric_key, comparison_operator, threshold_value, normalized_score)
 WHERE cp.platform_name = 'SkillRack'
+ON CONFLICT (platform_id, metric_key, comparison_operator, threshold_value)
+DO UPDATE SET normalized_score = EXCLUDED.normalized_score;
+
+INSERT INTO platform_score_bands (platform_id, metric_key, comparison_operator, threshold_value, normalized_score)
+SELECT cp.id, band.metric_key, band.comparison_operator, band.threshold_value, band.normalized_score
+FROM coding_platforms cp
+CROSS JOIN (VALUES
+    ('global_rank', 'GTE', 1000, 100),
+    ('global_rank', 'GTE', 5000, 85),
+    ('global_rank', 'GTE', 15000, 70),
+    ('global_rank', 'GTE', 40000, 50),
+    ('global_rank', 'GTE', 80000, 30),
+    ('global_rank', 'GTE', 150000, 10),
+    ('contest_rating', 'GTE', 600, 10),
+    ('contest_rating', 'GTE', 900, 30),
+    ('contest_rating', 'GTE', 1200, 50),
+    ('contest_rating', 'GTE', 1500, 70),
+    ('contest_rating', 'GTE', 1800, 85),
+    ('contest_rating', 'GTE', 2100, 100)
+) AS band(metric_key, comparison_operator, threshold_value, normalized_score)
+WHERE cp.platform_name = 'Codeforces'
+ON CONFLICT (platform_id, metric_key, comparison_operator, threshold_value)
+DO UPDATE SET normalized_score = EXCLUDED.normalized_score;
+
+INSERT INTO platform_score_bands (platform_id, metric_key, comparison_operator, threshold_value, normalized_score)
+SELECT cp.id, band.metric_key, band.comparison_operator, band.threshold_value, band.normalized_score
+FROM coding_platforms cp
+CROSS JOIN (VALUES
+    ('global_rank', 'GTE', 500, 100),
+    ('global_rank', 'GTE', 2500, 85),
+    ('global_rank', 'GTE', 8000, 70),
+    ('global_rank', 'GTE', 20000, 50),
+    ('global_rank', 'GTE', 45000, 30),
+    ('global_rank', 'GTE', 90000, 10),
+    ('contest_rating', 'GTE', 100, 10),
+    ('contest_rating', 'GTE', 400, 30),
+    ('contest_rating', 'GTE', 800, 50),
+    ('contest_rating', 'GTE', 1200, 70),
+    ('contest_rating', 'GTE', 1600, 85),
+    ('contest_rating', 'GTE', 2000, 100)
+) AS band(metric_key, comparison_operator, threshold_value, normalized_score)
+WHERE cp.platform_name = 'AtCoder'
 ON CONFLICT (platform_id, metric_key, comparison_operator, threshold_value)
 DO UPDATE SET normalized_score = EXCLUDED.normalized_score;
 
@@ -353,7 +397,7 @@ SELECT
     student_id, register_number, name, department, academic_year, section, gender,
     overall_score, category, lc_global_rank, sr_points, sr_global_rank
 FROM v_student_overall_scores
-ORDER BY rank ASC, overall_score DESC NULLS LAST, lc_global_rank ASC NULLS LAST,
+ORDER BY rank ASC, academic_year DESC, overall_score DESC NULLS LAST, lc_global_rank ASC NULLS LAST,
          sr_points DESC NULLS LAST, register_number ASC;
 
 CREATE VIEW v_rank_department_toppers AS
@@ -371,7 +415,7 @@ SELECT
     student_id, register_number, name, department, academic_year, section, gender,
     overall_score, category, lc_global_rank, sr_points, sr_global_rank
 FROM v_student_overall_scores
-ORDER BY rank ASC, overall_score DESC NULLS LAST, lc_global_rank ASC NULLS LAST,
+ORDER BY rank ASC, academic_year DESC, overall_score DESC NULLS LAST, lc_global_rank ASC NULLS LAST,
          sr_points DESC NULLS LAST, register_number ASC;
 
 CREATE VIEW v_rank_class_toppers AS
@@ -403,5 +447,5 @@ CREATE VIEW v_rank_dept_year_toppers AS
 SELECT rank, student_id, register_number, name, department, academic_year, section, gender,
        overall_score, category, lc_global_rank, sr_points, sr_global_rank
 FROM v_rank_department_year_toppers
-ORDER BY rank ASC, academic_year ASC, overall_score DESC NULLS LAST, lc_global_rank ASC NULLS LAST,
+ORDER BY rank ASC, academic_year DESC, overall_score DESC NULLS LAST, lc_global_rank ASC NULLS LAST,
          sr_points DESC NULLS LAST, register_number ASC;
