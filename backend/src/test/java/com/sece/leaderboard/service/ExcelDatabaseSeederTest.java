@@ -93,6 +93,49 @@ class ExcelDatabaseSeederTest {
         assertEquals(0, excelImportService.imports.size());
     }
 
+    @Test
+    void discoversAllFivePlatformsInSnapshotFolder(@TempDir Path fivePlatformDir) throws Exception {
+        Path snapshot = Files.createDirectory(fivePlatformDir.resolve("score - 30.10.2026"));
+        Files.createFile(snapshot.resolve("Digri Assessment Report.xlsx"));
+        Files.createFile(snapshot.resolve("AtCoder Report.xlsx"));
+        Files.createFile(snapshot.resolve("Codeforces Report.xlsx"));
+        Files.createFile(snapshot.resolve("SkillRack Report.xlsx"));
+        Files.createFile(snapshot.resolve("LeetCode Report.xlsx"));
+
+        RecordingExcelImportService recorder = new RecordingExcelImportService();
+        ExcelDatabaseSeeder fivePlatformSeeder = new ExcelDatabaseSeeder(
+                recorder,
+                repository(StudentRepository.class, new AtomicLong()),
+                repository(PlatformAccountRepository.class, new AtomicLong()),
+                repository(PlatformPerformanceRepository.class, new AtomicLong()),
+                repository(AssessmentRepository.class, new AtomicLong()),
+                repository(TrackingWeekRepository.class, new AtomicLong()),
+                repository(WeeklyPlatformPerformanceRepository.class, new AtomicLong()),
+                fivePlatformDir.toString()
+        );
+
+        fivePlatformSeeder.seed();
+
+        assertEquals(5, recorder.imports.size());
+        assertEquals(
+                List.of(Set.of(), Set.of(), Set.of(), Set.of(), Set.of()),
+                recorder.imports.stream().map(RecordedImport::includedSheets).toList()
+        );
+        assertEquals(
+                List.of(true, true, true, true, true),
+                recorder.imports.stream().map(RecordedImport::replaceExistingWeekData).toList()
+        );
+    }
+
+    @Test
+    void clearAndSeedReplacesExistingData() {
+        studentCount.set(5);
+
+        seeder.clearAndSeed();
+
+        assertEquals(9, excelImportService.imports.size());
+    }
+
     private static <T> T repository(Class<T> repositoryType, AtomicLong count) {
         return repositoryType.cast(Proxy.newProxyInstance(
                 repositoryType.getClassLoader(),

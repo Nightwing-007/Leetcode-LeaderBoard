@@ -1,0 +1,219 @@
+package com.sece.leaderboard.ingestion;
+
+import com.sece.leaderboard.dto.BatchUploadResponseDto;
+import com.sece.leaderboard.dto.LeaderboardRowDto;
+import com.sece.leaderboard.entity.CodingPlatform;
+import com.sece.leaderboard.entity.PlatformScoreBand;
+import com.sece.leaderboard.leaderboard.LeaderboardApplication;
+import com.sece.leaderboard.repository.*;
+import com.sece.leaderboard.service.ExcelDatabaseSeeder;
+import com.sece.leaderboard.service.ExcelImportService;
+import com.sece.leaderboard.service.LeaderboardService;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.TestPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
+
+import java.io.IOException;
+import java.math.BigDecimal;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.time.LocalDate;
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.*;
+
+@SpringBootTest(classes = LeaderboardApplication.class)
+@TestPropertySource(properties = {
+        "spring.datasource.url=jdbc:h2:mem:sample-seed-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1"
+})
+class SampleSeedIntegrationTest {
+
+    @Autowired private ExcelImportService excelImportService;
+    @Autowired private LeaderboardService leaderboardService;
+    @Autowired private StudentRepository studentRepository;
+    @Autowired private CodingPlatformRepository codingPlatformRepository;
+    @Autowired private PlatformAccountRepository platformAccountRepository;
+    @Autowired private PlatformPerformanceRepository platformPerformanceRepository;
+    @Autowired private PlatformScoreBandRepository scoreBandRepository;
+    @Autowired private TrackingWeekRepository trackingWeekRepository;
+    @Autowired private WeeklyPlatformPerformanceRepository weeklyPerformanceRepository;
+    @Autowired private ArchivedPlatformPerformanceRepository archivedPerformanceRepository;
+    @Autowired private ArchivedAssessmentRepository archivedAssessmentRepository;
+    @Autowired private AssessmentRepository assessmentRepository;
+    @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private PlatformTransactionManager transactionManager;
+
+    @BeforeEach
+    void resetDatabase() throws IOException {
+        Integer viewCount = jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM INFORMATION_SCHEMA.VIEWS WHERE TABLE_NAME = 'V_STUDENT_OVERALL_SCORES'",
+                Integer.class
+        );
+        if (viewCount != null && viewCount > 0) {
+            jdbcTemplate.execute("DROP VIEW v_student_overall_scores CASCADE");
+        } else {
+            jdbcTemplate.execute("DROP TABLE IF EXISTS v_student_overall_scores");
+        }
+
+        jdbcTemplate.update("DELETE FROM archived_assessments");
+        jdbcTemplate.update("DELETE FROM archived_platform_performance");
+        jdbcTemplate.update("DELETE FROM assessments");
+        jdbcTemplate.update("DELETE FROM weekly_platform_performance");
+        jdbcTemplate.update("DELETE FROM platform_performance");
+        jdbcTemplate.update("DELETE FROM platform_accounts");
+        jdbcTemplate.update("DELETE FROM students");
+        jdbcTemplate.update("DELETE FROM tracking_weeks");
+        scoreBandRepository.deleteAll();
+
+        CodingPlatform leetCode = ensurePlatform("LeetCode", 30);
+        CodingPlatform skillRack = ensurePlatform("SkillRack", 10);
+        ensurePlatform("Codeforces", 20);
+        ensurePlatform("AtCoder", 20);
+        ensurePlatform("Digri", 20);
+
+        seedBand(leetCode, "global_rank", 1, 100);
+        seedBand(leetCode, "global_rank", 125000, 80);
+        seedBand(leetCode, "global_rank", 235000, 60);
+        seedBand(leetCode, "global_rank", 440000, 40);
+        seedBand(leetCode, "global_rank", 730000, 20);
+        seedBand(leetCode, "global_rank", 2000000, 5);
+        seedBand(leetCode, "problems_solved", 0, 0);
+        seedBand(leetCode, "problems_solved", 60, 20);
+        seedBand(leetCode, "problems_solved", 125, 40);
+        seedBand(leetCode, "problems_solved", 235, 60);
+        seedBand(leetCode, "problems_solved", 400, 80);
+        seedBand(leetCode, "problems_solved", 800, 100);
+
+        seedBand(skillRack, "global_rank", 1, 100);
+        seedBand(skillRack, "global_rank", 20000, 80);
+        seedBand(skillRack, "global_rank", 50000, 60);
+        seedBand(skillRack, "global_rank", 100000, 40);
+        seedBand(skillRack, "global_rank", 160000, 20);
+        seedBand(skillRack, "global_rank", 400000, 5);
+        seedBand(skillRack, "points", 0, 0);
+        seedBand(skillRack, "points", 950, 20);
+        seedBand(skillRack, "points", 1900, 40);
+        seedBand(skillRack, "points", 2700, 60);
+        seedBand(skillRack, "points", 3500, 80);
+        seedBand(skillRack, "points", 7500, 100);
+
+        applySchemaViews();
+    }
+
+    @Test
+    void sampleDataFivePlatformBatchImportsCleanly() throws Exception {
+        Path sampleDir = Path.of("../sample-data").toAbsolutePath().normalize();
+        assertTrue(Files.isDirectory(sampleDir), "Expected sample-data directory at " + sampleDir);
+
+        MockMultipartFile[] files = {
+                multipart(sampleDir.resolve("LeetCode_Sample.xlsx")),
+                multipart(sampleDir.resolve("PGP_SkillRack_Sample.xlsx")),
+                multipart(sampleDir.resolve("Codeforces_Sample.xlsx")),
+                multipart(sampleDir.resolve("AtCoder_Sample.xlsx")),
+                multipart(sampleDir.resolve("Digri_Sample.xlsx"))
+        };
+
+        BatchUploadResponseDto response = excelImportService.importBatch(
+                files, LocalDate.parse("2026-10-30"), null
+        );
+
+        assertEquals(5, response.totalFilesProcessed());
+        assertTrue(response.results().stream().allMatch(r -> "SUCCESS".equals(r.status())));
+        assertEquals(120, studentRepository.count());
+        assertEquals(600, weeklyPerformanceRepository.count());
+        assertEquals(120, assessmentRepository.count());
+        assertEquals(600, platformPerformanceRepository.count());
+
+        var page = leaderboardService.getCollegeToppers(PageRequest.of(0, 10));
+        assertEquals(120, page.getTotalElements());
+        LeaderboardRowDto top = page.getContent().get(0);
+        assertNotNull(top.getOverallScore());
+        assertNotNull(top.getCategory());
+    }
+
+    @Test
+    void generatedPlatformScoresDirectorySeedsAllFourWeeksAndFivePlatforms() {
+        Path snapshotDir = Path.of("../Platform scores").toAbsolutePath().normalize();
+        if (!Files.isDirectory(snapshotDir)) {
+            return;
+        }
+
+        ExcelDatabaseSeeder seeder = new ExcelDatabaseSeeder(
+                excelImportService,
+                studentRepository,
+                platformAccountRepository,
+                platformPerformanceRepository,
+                assessmentRepository,
+                trackingWeekRepository,
+                weeklyPerformanceRepository,
+                archivedPerformanceRepository,
+                archivedAssessmentRepository,
+                snapshotDir.toString()
+        );
+
+        new TransactionTemplate(transactionManager).executeWithoutResult(status -> seeder.seed());
+
+        assertEquals(4, trackingWeekRepository.countByActiveTrue());
+        assertEquals(120, studentRepository.count());
+        assertEquals(2400, weeklyPerformanceRepository.count());
+        assertEquals(480, assessmentRepository.count());
+        assertEquals(600, platformPerformanceRepository.count());
+        assertEquals(480, platformAccountRepository.count());
+    }
+
+    private MockMultipartFile multipart(Path filePath) throws IOException {
+        return new MockMultipartFile(
+                "files",
+                filePath.getFileName().toString(),
+                "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                Files.readAllBytes(filePath)
+        );
+    }
+
+    private CodingPlatform ensurePlatform(String name, double weight) {
+        return codingPlatformRepository.findByPlatformNameIgnoreCase(name)
+                .orElseGet(() -> codingPlatformRepository.save(
+                        new CodingPlatform(name, BigDecimal.valueOf(weight), true)));
+    }
+
+    private void seedBand(CodingPlatform platform, String metricKey, int threshold, int score) {
+        scoreBandRepository.save(new PlatformScoreBand(
+                platform, metricKey, "GTE", BigDecimal.valueOf(threshold), BigDecimal.valueOf(score)));
+    }
+
+    private void applySchemaViews() throws IOException {
+        List<String> existingTables = jdbcTemplate.queryForList(
+                "SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES WHERE TABLE_TYPE = 'BASE TABLE'",
+                String.class
+        );
+        for (String viewName : List.of(
+                "v_rank_class_toppers",
+                "v_rank_department_year_toppers",
+                "v_rank_department_toppers",
+                "v_rank_dept_year_toppers",
+                "v_rank_dept_toppers",
+                "v_rank_year_toppers",
+                "v_rank_college_toppers",
+                "v_student_overall_scores"
+        )) {
+            if (existingTables.stream().anyMatch(name -> name.equalsIgnoreCase(viewName))) {
+                jdbcTemplate.execute("DROP TABLE IF EXISTS " + viewName + " CASCADE");
+            }
+        }
+        try (var stream = getClass().getResourceAsStream("/db/migration/V1__initial_schema.sql")) {
+            assertNotNull(stream);
+            String sql = new String(stream.readAllBytes(), StandardCharsets.UTF_8);
+            int viewStart = sql.indexOf("DROP VIEW IF EXISTS v_rank_class_toppers CASCADE;");
+            assertTrue(viewStart >= 0);
+            jdbcTemplate.execute(sql.substring(viewStart));
+        }
+    }
+}

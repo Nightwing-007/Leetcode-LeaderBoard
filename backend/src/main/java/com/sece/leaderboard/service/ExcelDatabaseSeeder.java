@@ -3,6 +3,8 @@ package com.sece.leaderboard.service;
 import com.sece.leaderboard.dto.UploadResponseDto;
 import com.sece.leaderboard.entity.PlatformAccount;
 import com.sece.leaderboard.entity.Student;
+import com.sece.leaderboard.repository.ArchivedAssessmentRepository;
+import com.sece.leaderboard.repository.ArchivedPlatformPerformanceRepository;
 import com.sece.leaderboard.repository.AssessmentRepository;
 import com.sece.leaderboard.repository.PlatformAccountRepository;
 import com.sece.leaderboard.repository.PlatformPerformanceRepository;
@@ -11,6 +13,7 @@ import com.sece.leaderboard.repository.TrackingWeekRepository;
 import com.sece.leaderboard.repository.WeeklyPlatformPerformanceRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,8 +28,10 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -37,6 +42,9 @@ public class ExcelDatabaseSeeder {
     private static final Logger log = LoggerFactory.getLogger(ExcelDatabaseSeeder.class);
     private static final Pattern WEEK_FOLDER = Pattern.compile("^score\\s*-\\s*(\\d{2}\\.\\d{2}\\.\\d{4})$", Pattern.CASE_INSENSITIVE);
     private static final DateTimeFormatter FOLDER_DATE = DateTimeFormatter.ofPattern("dd.MM.uuuu", Locale.ROOT);
+    private static final List<String> PLATFORM_ORDER = List.of(
+            "LeetCode", "SkillRack", "Codeforces", "AtCoder", "Digri"
+    );
 
     private final ExcelImportService excelImportService;
     private final StudentRepository studentRepository;
@@ -45,6 +53,8 @@ public class ExcelDatabaseSeeder {
     private final AssessmentRepository assessmentRepository;
     private final TrackingWeekRepository trackingWeekRepository;
     private final WeeklyPlatformPerformanceRepository weeklyPerformanceRepository;
+    private final ArchivedPlatformPerformanceRepository archivedPerformanceRepository;
+    private final ArchivedAssessmentRepository archivedAssessmentRepository;
     private final Path sourceDirectory;
 
     public ExcelDatabaseSeeder(
@@ -55,6 +65,33 @@ public class ExcelDatabaseSeeder {
             AssessmentRepository assessmentRepository,
             TrackingWeekRepository trackingWeekRepository,
             WeeklyPlatformPerformanceRepository weeklyPerformanceRepository,
+            String sourceDirectory
+    ) {
+        this(
+                excelImportService,
+                studentRepository,
+                platformAccountRepository,
+                platformPerformanceRepository,
+                assessmentRepository,
+                trackingWeekRepository,
+                weeklyPerformanceRepository,
+                null,
+                null,
+                sourceDirectory
+        );
+    }
+
+    @Autowired
+    public ExcelDatabaseSeeder(
+            ExcelImportService excelImportService,
+            StudentRepository studentRepository,
+            PlatformAccountRepository platformAccountRepository,
+            PlatformPerformanceRepository platformPerformanceRepository,
+            AssessmentRepository assessmentRepository,
+            TrackingWeekRepository trackingWeekRepository,
+            WeeklyPlatformPerformanceRepository weeklyPerformanceRepository,
+            ArchivedPlatformPerformanceRepository archivedPerformanceRepository,
+            ArchivedAssessmentRepository archivedAssessmentRepository,
             @Value("${app.seed.source-directory:../Platform scores}") String sourceDirectory
     ) {
         this.excelImportService = excelImportService;
@@ -64,12 +101,45 @@ public class ExcelDatabaseSeeder {
         this.assessmentRepository = assessmentRepository;
         this.trackingWeekRepository = trackingWeekRepository;
         this.weeklyPerformanceRepository = weeklyPerformanceRepository;
-        this.sourceDirectory = Path.of(sourceDirectory).toAbsolutePath().normalize();
+        this.archivedPerformanceRepository = archivedPerformanceRepository;
+        this.archivedAssessmentRepository = archivedAssessmentRepository;
+        this.sourceDirectory = resolveSourceDirectory(sourceDirectory);
+    }
+
+    private static Path resolveSourceDirectory(String configuredDirectory) {
+        Path primary = Path.of(configuredDirectory).toAbsolutePath().normalize();
+        if (Files.isDirectory(primary)) {
+            return primary;
+        }
+        if ("../Platform scores".equals(configuredDirectory)) {
+            Path localFallback = Path.of("Platform scores").toAbsolutePath().normalize();
+            if (Files.isDirectory(localFallback)) {
+                return localFallback;
+            }
+        }
+        return primary;
     }
 
     @Transactional
     public void seed() {
         ensureDatabaseIsEmpty();
+        importSnapshots(new ExcelSeedContext());
+    }
+
+    @Transactional
+    public void clearAndSeed() {
+        if (archivedAssessmentRepository != null) {
+            archivedAssessmentRepository.deleteAllInBatch();
+        }
+        if (archivedPerformanceRepository != null) {
+            archivedPerformanceRepository.deleteAllInBatch();
+        }
+        assessmentRepository.deleteAllInBatch();
+        weeklyPerformanceRepository.deleteAllInBatch();
+        platformPerformanceRepository.deleteAllInBatch();
+        platformAccountRepository.deleteAllInBatch();
+        studentRepository.deleteAllInBatch();
+        trackingWeekRepository.deleteAllInBatch();
         importSnapshots(new ExcelSeedContext());
     }
 
@@ -111,11 +181,15 @@ public class ExcelDatabaseSeeder {
             boolean replaceExistingWeekData = importedPlatforms.add(
                     new SeedImportKey(workbook.weekDate(), workbook.platform())
             );
+            Set<String> includedSheets = workbook.platform().equals("SkillRack")
+                    && workbook.path().getFileName().toString().toLowerCase(Locale.ROOT).contains("pgp")
+                    ? Set.of("PGP Report")
+                    : Set.of();
             try (InputStream inputStream = Files.newInputStream(workbook.path())) {
                 response = excelImportService.importSeedWorkbook(
                         inputStream,
                         workbook.weekDate(),
-                        workbook.platform().equals("SkillRack") ? Set.of("PGP Report") : Set.of(),
+                        includedSheets,
                         replaceExistingWeekData,
                         seedContext
                 );
@@ -170,36 +244,63 @@ public class ExcelDatabaseSeeder {
 
         List<SeedWorkbook> workbooks = new ArrayList<>();
         for (SnapshotFolder folder : folders) {
-            List<Path> leetCodeFiles = new ArrayList<>();
-            List<Path> skillRackFiles = new ArrayList<>();
+            Map<String, List<Path>> filesByPlatform = new LinkedHashMap<>();
+            for (String platform : PLATFORM_ORDER) {
+                filesByPlatform.put(platform, new ArrayList<>());
+            }
             try (var paths = Files.list(folder.path())) {
                 paths.filter(Files::isRegularFile)
                         .filter(Files::isReadable)
                         .filter(path -> path.getFileName().toString().toLowerCase(Locale.ROOT).endsWith(".xlsx"))
                         .filter(path -> !path.getFileName().toString().startsWith("~$"))
                         .forEach(path -> {
-                            String fileName = path.getFileName().toString().toLowerCase(Locale.ROOT);
-                            if (fileName.contains("leetcode")) {
-                                leetCodeFiles.add(path);
-                            } else if (fileName.contains("pgp") || fileName.contains("skillrack")) {
-                                skillRackFiles.add(path);
+                            String platform = detectPlatformFromFileName(path.getFileName().toString());
+                            if (platform != null) {
+                                filesByPlatform.get(platform).add(path);
                             }
                         });
             } catch (IOException e) {
                 throw new IllegalStateException("Unable to read snapshot folder " + folder.path(), e);
             }
-            if (leetCodeFiles.isEmpty() || skillRackFiles.isEmpty()) {
+
+            int folderWorkbookCount = 0;
+            for (String platform : PLATFORM_ORDER) {
+                List<Path> platformFiles = filesByPlatform.get(platform);
+                platformFiles.sort(Comparator.comparing(path -> path.getFileName().toString()));
+                for (Path path : platformFiles) {
+                    workbooks.add(new SeedWorkbook(folder.weekDate(), path, platform));
+                    folderWorkbookCount++;
+                }
+            }
+            if (folderWorkbookCount == 0) {
                 throw new IllegalStateException(
                         "Snapshot folder " + folder.path().getFileName()
-                                + " must contain at least one LeetCode and one PGP/SkillRack workbook."
+                                + " must contain at least one platform workbook (LeetCode, PGP/SkillRack, Codeforces, AtCoder, or Digri)."
                 );
             }
-            leetCodeFiles.sort(Comparator.comparing(path -> path.getFileName().toString()));
-            skillRackFiles.sort(Comparator.comparing(path -> path.getFileName().toString()));
-            leetCodeFiles.forEach(path -> workbooks.add(new SeedWorkbook(folder.weekDate(), path, "LeetCode")));
-            skillRackFiles.forEach(path -> workbooks.add(new SeedWorkbook(folder.weekDate(), path, "SkillRack")));
         }
         return workbooks;
+    }
+
+    private static String detectPlatformFromFileName(String rawFileName) {
+        String fileName = rawFileName.toLowerCase(Locale.ROOT);
+        if (fileName.contains("leetcode")) {
+            return "LeetCode";
+        }
+        if (fileName.contains("pgp") || fileName.contains("skillrack")) {
+            return "SkillRack";
+        }
+        if (fileName.contains("codeforces")) {
+            return "Codeforces";
+        }
+        if (fileName.contains("atcoder")) {
+            return "AtCoder";
+        }
+        if (fileName.contains("digri") || fileName.contains("degre")
+                || fileName.contains("degree") || fileName.contains("assessment")) {
+            return "Digri";
+        }
+        return null;
     }
 
     private void ensureDatabaseIsEmpty() {
