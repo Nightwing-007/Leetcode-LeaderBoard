@@ -5,6 +5,7 @@ import com.sece.leaderboard.repository.*;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
+import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 
 import java.io.InputStream;
 import java.lang.reflect.Proxy;
@@ -17,6 +18,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.atomic.AtomicLong;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 
@@ -134,6 +136,28 @@ class ExcelDatabaseSeederTest {
         seeder.clearAndSeed();
 
         assertEquals(9, excelImportService.imports.size());
+    }
+
+    @Test
+    void seedRunnerIsNotRegisteredWhenProdProfileIsActive() {
+        ApplicationContextRunner contextRunner = new ApplicationContextRunner()
+                .withBean(ExcelDatabaseSeeder.class, () -> seeder)
+                .withUserConfiguration(ExcelSeedRunner.class);
+
+        contextRunner
+                .withPropertyValues(
+                        "spring.profiles.active=prod",
+                        "app.seed.enabled=true",
+                        "app.seed.clear-before-seed=true"
+                )
+                .run(context -> assertThat(context).doesNotHaveBean(ExcelSeedRunner.class));
+
+        contextRunner
+                .withPropertyValues(
+                        "app.seed.enabled=true",
+                        "app.seed.clear-before-seed=true"
+                )
+                .run(context -> assertThat(context).hasSingleBean(ExcelSeedRunner.class));
     }
 
     private static <T> T repository(Class<T> repositoryType, AtomicLong count) {

@@ -122,7 +122,7 @@ class SampleSeedIntegrationTest {
         };
 
         BatchUploadResponseDto response = excelImportService.importBatch(
-                files, LocalDate.parse("2026-10-30"), null
+                files, LocalDate.parse("2026-11-13"), null
         );
 
         assertEquals(5, response.totalFilesProcessed());
@@ -140,11 +140,9 @@ class SampleSeedIntegrationTest {
     }
 
     @Test
-    void generatedPlatformScoresDirectorySeedsAllFourWeeksAndFivePlatforms() {
-        Path snapshotDir = Path.of("../Platform scores").toAbsolutePath().normalize();
-        if (!Files.isDirectory(snapshotDir)) {
-            return;
-        }
+    void generatedSampleSnapshotsSeedFiveActiveWeeksAndRollOverOnWeekSix() throws Exception {
+        Path snapshotDir = Path.of("../sample-data/snapshots").toAbsolutePath().normalize();
+        assertTrue(Files.isDirectory(snapshotDir), "Expected sample-data snapshots directory at " + snapshotDir);
 
         ExcelDatabaseSeeder seeder = new ExcelDatabaseSeeder(
                 excelImportService,
@@ -161,12 +159,108 @@ class SampleSeedIntegrationTest {
 
         new TransactionTemplate(transactionManager).executeWithoutResult(status -> seeder.seed());
 
-        assertEquals(4, trackingWeekRepository.countByActiveTrue());
+        assertEquals(5, trackingWeekRepository.count());
+        assertEquals(5, trackingWeekRepository.countByActiveTrue());
+        for (String activeWeekId : List.of("2026-10-09", "2026-10-16", "2026-10-23", "2026-10-30", "2026-11-06")) {
+            assertTrue(trackingWeekRepository.findById(activeWeekId).orElseThrow().isActive());
+        }
         assertEquals(120, studentRepository.count());
-        assertEquals(2400, weeklyPerformanceRepository.count());
-        assertEquals(480, assessmentRepository.count());
+        assertEquals(3000, weeklyPerformanceRepository.count());
+        assertEquals(600, assessmentRepository.count());
         assertEquals(600, platformPerformanceRepository.count());
         assertEquals(480, platformAccountRepository.count());
+        assertEquals(0, archivedPerformanceRepository.count());
+        assertEquals(0, archivedAssessmentRepository.count());
+
+        String sampleRollNo = "23AD001";
+        BigDecimal preScore = queryOverallScore(sampleRollNo);
+        BigDecimal preDigriAvg = queryActiveDigriAverage(sampleRollNo);
+        assertNotNull(preScore);
+        assertNotNull(preDigriAvg);
+
+        Path sampleDir = Path.of("../sample-data").toAbsolutePath().normalize();
+        MockMultipartFile[] weekSixFiles = {
+                multipart(sampleDir.resolve("LeetCode_Sample.xlsx")),
+                multipart(sampleDir.resolve("PGP_SkillRack_Sample.xlsx")),
+                multipart(sampleDir.resolve("Codeforces_Sample.xlsx")),
+                multipart(sampleDir.resolve("AtCoder_Sample.xlsx")),
+                multipart(sampleDir.resolve("Digri_Sample.xlsx"))
+        };
+
+        BatchUploadResponseDto rollover = excelImportService.importBatch(
+                weekSixFiles, LocalDate.parse("2026-11-13"), null
+        );
+
+        assertTrue(rollover.archiveRolloverOccurred());
+        assertEquals(5, rollover.totalFilesProcessed());
+        assertTrue(rollover.results().stream().allMatch(r -> "SUCCESS".equals(r.status())));
+
+        assertEquals(6, trackingWeekRepository.count());
+        assertEquals(5, trackingWeekRepository.countByActiveTrue());
+        var archivedWeek = trackingWeekRepository.findById("2026-10-09").orElseThrow();
+        assertFalse(archivedWeek.isActive());
+        assertNotNull(archivedWeek.getArchivedAt());
+        for (String activeWeekId : List.of("2026-10-16", "2026-10-23", "2026-10-30", "2026-11-06", "2026-11-13")) {
+            assertTrue(trackingWeekRepository.findById(activeWeekId).orElseThrow().isActive());
+        }
+
+        assertEquals(600, archivedPerformanceRepository.count());
+        assertEquals(600, archivedPerformanceRepository.countByWeekId("2026-10-09"));
+        assertEquals(120, archivedAssessmentRepository.count());
+        assertEquals(120, archivedAssessmentRepository.countByWeekId("2026-10-09"));
+        assertEquals(3000, weeklyPerformanceRepository.count());
+        assertEquals(600, assessmentRepository.count());
+
+        BigDecimal postScore = queryOverallScore(sampleRollNo);
+        BigDecimal postDigriAvg = queryActiveDigriAverage(sampleRollNo);
+        BigDecimal weeksTwoToSixAvg = jdbcTemplate.queryForObject(
+                "SELECT AVG(a.score) FROM assessments a "
+                        + "JOIN students s ON s.id = a.student_id "
+                        + "WHERE s.register_number = ? "
+                        + "AND a.week_id IN ('2026-10-16', '2026-10-23', '2026-10-30', '2026-11-06', '2026-11-13')",
+                BigDecimal.class,
+                sampleRollNo
+        );
+        BigDecimal weekSixExpectedScore = jdbcTemplate.queryForObject(
+                "SELECT ROUND((("
+                        + "(SELECT normalized_score FROM weekly_platform_performance w JOIN coding_platforms cp ON cp.id = w.platform_id "
+                        + " JOIN students s ON s.id = w.student_id WHERE s.register_number = ? AND w.week_id = '2026-11-13' AND cp.platform_name = 'LeetCode') * 30.00"
+                        + " + (SELECT normalized_score FROM weekly_platform_performance w JOIN coding_platforms cp ON cp.id = w.platform_id "
+                        + " JOIN students s ON s.id = w.student_id WHERE s.register_number = ? AND w.week_id = '2026-11-13' AND cp.platform_name = 'SkillRack') * 10.00"
+                        + " + (? * 20.00)"
+                        + ") / 60.00)::numeric, 2)",
+                BigDecimal.class,
+                sampleRollNo, sampleRollNo, weeksTwoToSixAvg
+        );
+
+        assertNotNull(postScore);
+        assertNotNull(postDigriAvg);
+        assertEquals(0, postDigriAvg.compareTo(weeksTwoToSixAvg));
+        assertEquals(0, postScore.compareTo(weekSixExpectedScore));
+        assertNotEquals(0, preDigriAvg.compareTo(postDigriAvg));
+        assertNotEquals(0, preScore.compareTo(postScore));
+        System.out.println("Rollover sample student " + sampleRollNo
+                + ": preDigriAvg=" + preDigriAvg + ", postDigriAvg=" + postDigriAvg
+                + ", preOverallScore=" + preScore + ", postOverallScore=" + postScore);
+    }
+
+    private BigDecimal queryOverallScore(String registerNumber) {
+        return jdbcTemplate.queryForObject(
+                "SELECT overall_score FROM v_student_overall_scores WHERE register_number = ?",
+                BigDecimal.class,
+                registerNumber
+        );
+    }
+
+    private BigDecimal queryActiveDigriAverage(String registerNumber) {
+        return jdbcTemplate.queryForObject(
+                "SELECT AVG(a.score) FROM assessments a "
+                        + "JOIN students s ON s.id = a.student_id "
+                        + "JOIN tracking_weeks tw ON tw.week_id = a.week_id "
+                        + "WHERE s.register_number = ? AND tw.is_active = TRUE",
+                BigDecimal.class,
+                registerNumber
+        );
     }
 
     private MockMultipartFile multipart(Path filePath) throws IOException {

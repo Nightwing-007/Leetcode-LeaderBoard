@@ -7,6 +7,7 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.mock.web.MockMultipartFile;
+import org.springframework.test.context.TestPropertySource;
 
 import java.io.File;
 import java.io.FileInputStream;
@@ -15,6 +16,7 @@ import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 @SpringBootTest(classes = LeaderboardApplication.class)
+@TestPropertySource(properties = "spring.datasource.url=jdbc:h2:mem:excel-files-test;MODE=PostgreSQL;DB_CLOSE_DELAY=-1")
 public class ExcelFilesTest {
 
     @Autowired

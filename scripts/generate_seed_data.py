@@ -1,4 +1,4 @@
-"""Generate multi-week Platform scores snapshots and upload-ready sample-data Excel workbooks."""
+"""Generate 5 weekly snapshots in sample-data/snapshots and Week 6 upload-ready Excel workbooks in sample-data."""
 
 from __future__ import annotations
 
@@ -6,14 +6,13 @@ import random
 from dataclasses import dataclass
 from datetime import date
 from pathlib import Path
-import shutil
 
 import openpyxl
 from openpyxl.styles import Font, PatternFill
 
 ROOT = Path(__file__).resolve().parent.parent
-PLATFORM_SCORES_DIR = ROOT / "Platform scores"
 SAMPLE_DATA_DIR = ROOT / "sample-data"
+SNAPSHOTS_DIR = SAMPLE_DATA_DIR / "snapshots"
 
 DEPARTMENTS = [
     ("AIDS", "AD"),
@@ -40,7 +39,10 @@ SNAPSHOT_WEEKS = [
     ("16.10.2026", date(2026, 10, 16), "Weekly Assessment 2"),
     ("23.10.2026", date(2026, 10, 23), "Weekly Assessment 3"),
     ("30.10.2026", date(2026, 10, 30), "Weekly Assessment 4"),
+    ("06.11.2026", date(2026, 11, 6), "Weekly Assessment 5"),
 ]
+
+WEEK_6_UPLOAD = ("13.11.2026", date(2026, 11, 13), "Weekly Assessment 6")
 
 MALE_FIRST = [
     "Aadhithya", "Abhinav", "Adhiseshan", "Aravindhan", "Bharath", "Charan",
@@ -286,7 +288,7 @@ def write_digri_workbook(path: Path, students: list[StudentSeed], week_idx: int,
 
     for idx, st in enumerate(students, start=1):
         handle = f"dg_{st.roll_no.lower()}"
-        score = round(min(100.0, max(15.0, 22.0 + st.tier * 74.0 + rng.uniform(-4.0, 4.0) + week_idx * 0.8)), 2)
+        score = round(min(100.0, max(15.0, 20.0 + st.tier * 68.0 + rng.uniform(-3.0, 3.0) + week_idx * 1.6)), 2)
         solved = max(2, int(st.tier * 24) + week_idx * 2)
         ws.append([
             idx, st.roll_no, st.name, st.department, st.section, st.batch, st.academic_year, st.gender,
@@ -296,38 +298,62 @@ def write_digri_workbook(path: Path, students: list[StudentSeed], week_idx: int,
     wb.save(path)
 
 
+def write_week_workbooks(
+    target_dir: Path,
+    filenames: tuple[str, str, str, str, str],
+    students: list[StudentSeed],
+    week_idx: int,
+    week_label: str,
+    assessment_name: str,
+    rng: random.Random,
+) -> None:
+    lc_name, pgp_name, cf_name, ac_name, dg_name = filenames
+    write_leetcode_workbook(target_dir / lc_name, students, week_idx, rng)
+    write_pgp_workbook(target_dir / pgp_name, students, week_idx, week_label, rng)
+    write_codeforces_workbook(target_dir / cf_name, students, week_idx, rng)
+    write_atcoder_workbook(target_dir / ac_name, students, week_idx, rng)
+    write_digri_workbook(target_dir / dg_name, students, week_idx, assessment_name, rng)
+
+
 def main() -> None:
     rng = random.Random(20261030)
     students = build_students()
 
-    PLATFORM_SCORES_DIR.mkdir(parents=True, exist_ok=True)
+    SNAPSHOTS_DIR.mkdir(parents=True, exist_ok=True)
     SAMPLE_DATA_DIR.mkdir(parents=True, exist_ok=True)
 
-    latest_folder: Path | None = None
+    snapshot_filenames = (
+        "LeetCode Report.xlsx",
+        "Batch PGP Report.xlsx",
+        "Codeforces Report.xlsx",
+        "AtCoder Report.xlsx",
+        "Digri Assessment Report.xlsx",
+    )
     for week_idx, (folder_date, _, assessment_name) in enumerate(SNAPSHOT_WEEKS):
-        folder = PLATFORM_SCORES_DIR / f"score - {folder_date}"
+        folder = SNAPSHOTS_DIR / f"score - {folder_date}"
         folder.mkdir(parents=True, exist_ok=True)
-        latest_folder = folder
+        write_week_workbooks(folder, snapshot_filenames, students, week_idx, folder_date, assessment_name, rng)
 
-        write_leetcode_workbook(folder / "LeetCode Report.xlsx", students, week_idx, rng)
-        write_pgp_workbook(folder / "Batch PGP Report.xlsx", students, week_idx, folder_date, rng)
-        write_codeforces_workbook(folder / "Codeforces Report.xlsx", students, week_idx, rng)
-        write_atcoder_workbook(folder / "AtCoder Report.xlsx", students, week_idx, rng)
-        write_digri_workbook(folder / "Digri Assessment Report.xlsx", students, week_idx, assessment_name, rng)
+    week6_label, _, week6_assessment = WEEK_6_UPLOAD
+    upload_filenames = (
+        "LeetCode_Sample.xlsx",
+        "PGP_SkillRack_Sample.xlsx",
+        "Codeforces_Sample.xlsx",
+        "AtCoder_Sample.xlsx",
+        "Digri_Sample.xlsx",
+    )
+    write_week_workbooks(
+        SAMPLE_DATA_DIR,
+        upload_filenames,
+        students,
+        len(SNAPSHOT_WEEKS),
+        week6_label,
+        week6_assessment,
+        rng,
+    )
 
-    assert latest_folder is not None
-    copies = [
-        ("LeetCode Report.xlsx", "LeetCode_Sample.xlsx"),
-        ("Batch PGP Report.xlsx", "PGP_SkillRack_Sample.xlsx"),
-        ("Codeforces Report.xlsx", "Codeforces_Sample.xlsx"),
-        ("AtCoder Report.xlsx", "AtCoder_Sample.xlsx"),
-        ("Digri Assessment Report.xlsx", "Digri_Sample.xlsx"),
-    ]
-    for src_name, dst_name in copies:
-        shutil.copy2(latest_folder / src_name, SAMPLE_DATA_DIR / dst_name)
-
-    print(f"Generated {len(SNAPSHOT_WEEKS)} weekly snapshots in {PLATFORM_SCORES_DIR} ({len(students)} students each).")
-    print(f"Generated 5 upload-ready Excel files in {SAMPLE_DATA_DIR}.")
+    print(f"Generated {len(SNAPSHOT_WEEKS)} weekly snapshots in {SNAPSHOTS_DIR} ({len(students)} students each).")
+    print(f"Generated Week 6 ({week6_label}) upload-ready Excel files in {SAMPLE_DATA_DIR}.")
 
 
 if __name__ == "__main__":
